@@ -58,14 +58,14 @@ const lights = {};
 export function raise(n, k, quiet) { // корпус на три поверхи: крамниця, дві квартири, дах
   const [x, y] = C.LOTS[n], o = shop(k), s0 = K.solids.length, g0 = K.levels.length, l0 = FL.LINKS.length; lights[n] ||= K.roomLights.find(l => l.userData.lot && l.userData.x === x && l.userData.y === y);
   K.T.save(); K.T.fillStyle = K.env.winter ? '#c3c7cc' : '#cfc4ae'; K.T.fillRect(x + 11.4, y - 5, 1.6, 16.8); K.T.fillRect(x - .2, y + 9.4, 13.2, 1.9); K.T.restore(); // доріжка до дверей
-  C.block_(x, y, 11, 9, FLOORS, {c: o.c, bal: o.bal, balGlass: n % 2, brick: o.brick, band: o.band, fr: WHITE}); const h = K.houses.at(-1);
+  C.block_(x, y, 11, 9, FLOORS, {c: o.c, bal: o.bal, balGlass: n % 2, brick: o.brick, band: o.band, fr: WHITE, clean: 1}); const h = K.houses.at(-1);
   C.front('y', x, y + 9, 11, '#4f6a74', {name: o.sign, bg: o.bg}); C.front('x', y, x + 11, 9, '#4f6a74', {awn: o.awn}); C.door('lot' + n, 'x', y + 6.8, x + 11, '#33474d'); C.door('shop' + n, 'y', x + .7, y + 9, o.bg); C.roofBits(x, y, 11, 9, FLOORS * FH); K.flush();
   FL.raise(h, 'lot' + n, 'shop' + n, o.k, n); h.lights = lights[n] ? [lights[n]] : []; if (lights[n]) lights[n].userData = {none: 1, x, y, w: 11, h: 9};
   for (let i = g0; i < K.levels.length; i++) N.addLevel(i); addSolids(s0); PLC.more(['lot' + n, 'shop' + n], FL.LINKS.slice(l0)); N.regions(); if (!quiet) K.refresh(); return h; }
 
 /* ================= Речі, на які збирають жителі ================= */
 /* w, h: місце на землі; on: 3 газон, 1 площа; at: де шукати; f: що додати до місць */
-const GR = [[30, 60, 27, 28]], LEFT = [[17, 81, 11, 6]], WIDE = [...GR, [32, 112, 24, 8], [68, 112.5, 34, 7], [111.6, 60, 9, 28], [111.6, 19, 9, 24]], glass = (x, y, z, w, d, h) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x + w / 2, z + h / 2, y + d / 2); K.B.glass.push(g.toNonIndexed()); };
+const GR = [[30, 60, 27, 28]], LEFT = [[17, 81, 11, 6]], WIDE = [...GR, [32, 112, 24, 8], [68, 114.5, 34, 5.5], [111.6, 60, 9, 28], [111.6, 19, 9, 24]], glass = (x, y, z, w, d, h) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x + w / 2, z + h / 2, y + d / 2); K.B.glass.push(g.toNonIndexed()); };
 export const THINGS = {
   kennel: {w: 1.5, h: 1.4, at: [[37, 101, 19, 12]], make: (x, y) => { box(x, y, 0, 1.4, 1.2, .85, '#a8683a', .02); box(x + .4, y + 1.17, .05, .6, .06, .6, '#2b2422', .02); for (const s of [-1, 1]) { const g = new THREE.BoxGeometry(1.7, .08, .95); g.rotateX(s * .6); g.translate(x + .7, 1.12, y + .6 + s * .36); K.B.put(g, '#a4343a', () => 1); } }},
   shed: {w: 3.2, h: 2.2, at: [...LEFT, [37, 104, 19, 12]], make: (x, y) => { box(x, y, 0, 3, 1.2, 2, '#8f6039', .02); for (let i = 0; i < 9; i++) box(x + .02 + i * .33, y + 1.18, .05, .29, .05, 1.85, i % 2 ? '#a87650' : '#9a6a42', 0); { const g = new THREE.BoxGeometry(3.5, .1, 1.7); g.rotateX(.24); g.translate(x + 1.5, 2.16, y + .65); K.B.put(g, '#4a5257', () => 1); } box(x + .3, y + 1.6, .65, 2.2, .55, .08, OAK, .01); for (const u of [.4, 2.3]) box(x + u, y + 1.65, 0, .1, .4, .65, INK, 0); box(x + .6, y + 1.7, .73, .4, .12, .1, '#c9473a', 0); }},
