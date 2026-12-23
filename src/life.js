@@ -3,13 +3,13 @@ import * as K from './kit.js';
 import * as P from './people.js';
 import * as N from './nav.js';
 import * as TR from './traffic.js';
-import {CAST, ME, NEW, NAMES, TRAITS, JOBS, TH, CHAT} from './cast.js';
+import {CAST, ME, NEW, NAMES, TRAITS, JOBS, TH} from './cast.js';
 import {PL, STROLL, REPAIR, EDGES, STOP, homeSpots, sp} from './places.js';
 import {carousel} from './winter.js';
 const {clamp, TAU} = K, rnd = (a, b) => a + Math.random() * (b - a), one = a => a[Math.floor(Math.random() * a.length)], yes = k => Math.random() < k;
 export {rnd, one, yes};
 export const HOUR = 30; // секунд на годину у швидкому часі; справи завжди тривають у цьому темпі
-export const S = {t: 9, day: 1, real: false, winter: true, wet: 0, folk: [], me: null, news: [], rel: {}, tick: 0, onNews: null, guests: 64, clip: 0};
+export const hooks = {talk: null}; export const S = {fall: 0, t: 9, day: 1, real: false, winter: true, wet: 0, folk: [], me: null, news: [], rel: {}, tick: 0, onNews: null, guests: 64, clip: 0};
 const DAYS = ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', 'п’ятниця', 'субота'];
 export const hhmm = (t = S.t) => String(Math.floor(t)).padStart(2, '0') + ':' + String(Math.floor(t % 1 * 60)).padStart(2, '0');
 export const tell = (s, who) => { S.news = [{s, t: hhmm()}, ...S.news.filter(x => x.s !== s)].slice(0, 24); S.onNews?.(s, who); };
@@ -63,6 +63,7 @@ export const ACT = {
   office: A('іде до офісу', 'працює в офісі', {dur: 2.4, h: [8.5, 18], guest: 1, base: .62, gain: {money: 20, fun: -4}, verb: 'Сісти за вільний стіл'}),
   clinic: A('іде до клініки', 'чекає в клініці', {dur: .5, h: [8.5, 17.5], want: {rest: .18}, base: .03, gain: {rest: 12}, verb: 'Посидіти в клініці'}),
   visit: A('іде в гості', 'у гостях', {dur: 1, want: {}, gain: {talk: 40, fun: 26}}), look: A('біжить подивитися', 'дивиться, що сталося', {dur: .5, gain: {fun: 30, talk: 14}}), party: A('іде на свято', 'танцює', {dur: 1.4, gain: {fun: 50, talk: 40}, verb: 'Танцювати'}), follow: A('іде разом', 'гуляє з тобою', {dur: 99, gain: {fun: 20, talk: 30}}),
+  meet: A('іде поговорити', 'розмовляє', {dur: .02, gain: {talk: 30}}),
   leave: A('іде додому', 'іде додому', {dur: .01}), task: A('іде виконувати завдання', 'виконує завдання', {dur: 9, gain: {fun: 6}}), chase: A('шукає', 'шукає', {dur: .02})
 };
 /* ================= Робота ================= */
@@ -85,6 +86,7 @@ export const say_ = p => p.say_ || {};
 const awake = p => (S.t - p.up + 24) % 24 < 16;
 const isFree = (s, p) => s.many || !s.by || s.by === p;
 export const free = p => { for (const s of [p.goal, ...(p.steps || []).map(q => q.s)]) if (s?.by === p) s.by = null; };
+export const isOpen = k => open_(ACT[k]) || S.party && k === 'dance'; export const canDo = (p, k) => spotsFor(p, k).some(s => isFree(s, p));
 const open_ = a => !a.h || (S.t >= a.h[0] && S.t < a.h[1]);
 function spotsFor(p, k) { if (k === 'stroll' || k === 'jog') return STROLL; if (/^(sleep|eat|tv|home|cook)$/.test(k)) return p.homes ? p.homes[k] : PL['d_' + p.home] || []; return PL[ACT[k].spots || k] || []; }
 function choices(p) {
@@ -117,7 +119,15 @@ export function think(p) {
 }
 function leave(p) { const bus = yes(.3) && STOP.find(s => !s.by); if (bus) return start(p, 'leave', {steps: [{s: bus, dur: 1.5, pose: 'phone', doing: 'чекає на автобус', bus: 1}]}); start(p, 'leave', {steps: [{s: {...one(EDGES), many: 1}, dur: .01}]}); }
 const CALM = /^(stroll|tv|home|bench|window|hall|plaza|mallBench|pond|shopin|books|gadgets)$/;
-function invite(p, k) { const q = S.folk.filter(q => q !== p && !q.guest && !q.manual && !q.task && !q.hidden && !q.pose?.startsWith('lie') && CALM.test(q.act) && (q.like?.[k] || 0) > -.3 && (S.rel[pair(p, q)] || 0) > 25).sort((a, b) => (S.rel[pair(p, b)] || 0) - (S.rel[pair(p, a)] || 0))[0]; if (!q || p.guest) return; const mate = PL[k] && [...PL[k]].filter(s => isFree(s, q)).sort((a, b) => Math.hypot(a.x - p.steps.at(-1)?.s.x, a.y - p.steps.at(-1)?.s.y) - Math.hypot(b.x - p.steps.at(-1)?.s.x, b.y - p.steps.at(-1)?.s.y))[0]; if (start(q, k, {spot: mate, with: p})) { p.with = q; say(p, one(['Ходімо разом?', 'Складеш компанію?', 'Гайда зі мною!'])); say(q, one(['Залюбки!', 'Уже біжу.', 'Ходімо!']), 4.5); tell(`${p.n} і ${q.n}: ${ACT[k].going.replace(/^(іде|біжить) /, 'разом ідуть ')}`); } }
+/* Двоє йдуть разом */
+export function together(a, b, k) { if (a.dead || b.dead || !start(a, k)) return false; const e = a.steps.at(-1)?.s || a.goal, m = [...(PL[ACT[k].spots || k] || [])].filter(s => isFree(s, b)).sort((p, q) => Math.hypot(p.x - e.x, p.y - e.y) + (p.lv !== e.lv ? 50 : 0) - Math.hypot(q.x - e.x, q.y - e.y) - (q.lv !== e.lv ? 50 : 0))[0]; if (start(b, k, {spot: m, with: a})) { a.with = b; tell(`${a.n} і ${b.n} ${ACT[k].going.replace(/^(іде|біжить) /, 'разом ідуть ')}`); } return true; }
+/* Підійти до когось і щось зробити */
+export function bring(p, q, f, n = 0) { if (p.dead || q.dead || p === q) return; if (q.act === 'sleep') { say(p, `${q.n} спить. Не будитиму.`, 4); return; } let s = null; const g = N.grids[q.lv]; for (const [a, b] of [[1.1, 0], [0, 1.1], [-1.1, 0], [0, -1.1], [1, 1], [-1, 1], [1, -1]]) if (!N.solid(q.lv, q.x + a, q.y + b) && !N.wallBetween(q.lv, q.x, q.y, q.x + a, q.y + b)) { s = {x: q.x + a, y: q.y + b, lv: q.lv, many: 1}; break; } if (!s) { const c = N.nearest(q.lv, q.x, q.y, 6); if (c < 0) return; s = {x: g.x + (c % g.w + .5) * N.Q, y: g.y + ((c / g.w | 0) + .5) * N.Q, lv: q.lv, many: 1}; }
+  if (q.goal && q.arrived) q.left = Math.max(q.left, 1); else if (!q.tr && !q.task && !q.puppet && !q.chat) { q.pause = 16; q.pose = 'look'; q.keepC = q.carry; }
+  p.chat = 0; p.pause = 0; start(p, 'meet', {thought: '', steps: [{s, dur: .06, pose: 'stand', run: 1, at: () => { if (Math.hypot(p.x - q.x, p.y - q.y) < 2.6 && p.lv === q.lv && !q.dead) { q.pause = 0; if (!/sit|eat|drink|watch|type|lie/.test(q.pose)) { q.pose = 'stand'; q.face = [p.x - q.x, p.y - q.y]; } p.face = [q.x - p.x, q.y - p.y]; f(); } else if (n < 5 && !q.dead) after(.05, () => bring(p, q, f, n + 1)); else say(p, `Де ж ${q.n}? Не наздогнати.`, 3); }}]}); }
+/* Трюк на місці: танець, поклон, янгол у снігу */
+export function trick(p, k, sec = 4) { if (p.dead || p.tr || p.hidden) return; p.chat = 0; p.gest = null; p.keepC = p.carry; p.carry = k === 'juggle' ? 'ball' : k === 'sing' ? 0 : p.carry; p.pose = k; p.pause = sec; p.moving = false; }
+function invite(p, k) { const q = S.folk.filter(q => q !== p && !q.guest && !q.manual && !q.task && !q.hidden && !q.pose?.startsWith('lie') && CALM.test(q.act) && (q.like?.[k] || 0) > -.3 && (S.rel[pair(p, q)] || 0) > 25).sort((a, b) => (S.rel[pair(p, b)] || 0) - (S.rel[pair(p, a)] || 0))[0]; if (!q || p.guest) return; const mate = PL[k] && [...PL[k]].filter(s => isFree(s, q)).sort((a, b) => Math.hypot(a.x - p.steps.at(-1)?.s.x, a.y - p.steps.at(-1)?.s.y) - Math.hypot(b.x - p.steps.at(-1)?.s.x, b.y - p.steps.at(-1)?.s.y))[0]; if (start(q, k, {spot: mate, with: p})) { p.with = q; say(p, one(['Ходімо разом?', 'Складеш компанію?', 'Гайда зі мною!'])); after(1.6, () => !q.dead && say(q, one(['Залюбки!', 'Уже біжу.', 'Ходімо!']))); tell(`${p.n} і ${q.n} ${ACT[k].going.replace(/^(іде|біжить) /, 'разом ідуть ')}`); } }
 export const pair = (a, b) => [a.id, b.id].sort().join();
 
 const timers = []; export const after = (sec, f) => timers.push([S.tick + sec, f]); // відкладене в часі міста: пауза зупиняє й це
@@ -133,18 +143,21 @@ export function move(p, dt) { // крок шляхом; true, якщо ще йд
 const land = (p, l) => { p.x = l.b.x; p.y = l.b.y; p.lv = l.b.lv; p.z = N.grids[p.lv].z; p.tr = null; };
 export function perform(p, dt, h) { // житель на місці
   const q = p.step, s = p.goal, a = ACT[p.act]; if (!p.arrived) { p.arrived = true; p.moving = false; if (s.f) p.face = s.f; p.hidden = !!s.inside && !q.out; p.pose = q.pose === 'look0' ? 'stand' : q.pose === 'drink0' ? 'stand' : q.pose || a.pose || 'stand'; if (q.pose !== 'stand' || q.carry === 'letter' || q.carry === 'box') p.carry = q.carry || (p.keepFor > S.tick ? p.carry : 0); if (s.z) p.z = N.grids[p.lv].z + s.z; if (q.ride) p.ride = 0; if (a.cost && !p.paid) { p.need.money -= a.cost * .6; if (p.me) p.cash = Math.max(0, p.cash - a.cost); p.paid = 1; } q.at?.(p); if (p.act === 'gadgets') p.pose = 'phone'; }
-  p.moving = false; if (s.move) s.move(p, dt); if (s.spin != null) { const an = -carousel.rotation.y + s.spin / 6 * TAU + .3; p.x = carousel.position.x + Math.cos(an) * 1.6; p.y = carousel.position.z + Math.sin(an) * 1.6; p.z = .35 + (s.spin % 2) * .2; p.face = [Math.sin(an) * -1, Math.cos(an)]; }
+  p.moving = false; if (!s.move && s.spin == null && (p.vt = (p.vt ?? rnd(2, 9)) - dt) < 0) { p.vt = rnd(4, 11); vary(p, q); } if (s.move) s.move(p, dt); if (s.spin != null) { const an = -carousel.rotation.y + s.spin / 6 * TAU + .3; p.x = carousel.position.x + Math.cos(an) * 1.6; p.y = carousel.position.z + Math.sin(an) * 1.6; p.z = .35 + (s.spin % 2) * .2; p.face = [Math.sin(an) * -1, Math.cos(an)]; }
   GAINS(p, a, h); if (p.me && p.act === 'work') p.cash += a.pay * h; p.left -= h; if (q.bus) return; if (p.act === 'task') return;
   if (p.left <= 0 && !(p.act === 'sleep' && !(p.me && p.deskMate) && (S.real ? !awake(p) : p.need.rest < 92 && !awake(p)))) { p.paid = 0; if (p.steps.length) next(p); else finish(p); }
 }
+/* Та сама справа щоразу трохи інакша */
+const VAR = {work: ['work', 'work', 'stir', 'wipe', 'pour', 'think'], dance: ['dance', 'dance2', 'spin', 'clap', 'dance', 'dance2'], lift: ['lift', 'squat', 'pushup', 'stretch', 'lift'], cheer: ['cheer', 'spin', 'clap', 'dance2'], hammer: ['hammer', 'hammer', 'think', 'wipe'], paint: ['paint', 'paint', 'think'], sweep: ['sweep', 'sweep', 'wipe'], stand: ['stand', 'stand', 'look', 'think'], talk: ['talk', 'point', 'think', 'talk']}, SITG = ['think', 'laugh', 'yawn', 'nod', 'stretch', 'point', 'look'], HOMEV = ['wipe', 'water', 'stretch', 'dance2', 'stir', 'think', 'work', 'phone'];
+function vary(p, q) { const o = q.pose || 'stand'; if (p.act === 'sleep' || p.pose === 'lie' || p.act === 'task') return; if (p.act === 'home') { p.pose = one(HOMEV); return; } if (/sit|eat|drink|watch|type/.test(o)) { if (yes(.7)) { const k = one(o === 'watch' ? ['laugh', 'clap', 'yawn', 'point'] : o === 'type' ? ['think', 'stretch', 'yawn', 'clap'] : SITG); p.gest = {k, left: rnd(1.2, 2.4)}; p.gest.len = p.gest.left; if (k === 'yawn' && yes(.3)) say(p, 'А-а-ах…', 1.8); } return; } const l = VAR[o.replace(/0$/, '')]; if (l && !(p.kid && o === 'work')) p.pose = o === 'stand' && p.carry ? 'stand' : one(l); }
 export function live(dt) {
   const h = dt / HOUR; S.tick += dt; for (let i = timers.length - 1; i >= 0; i--) if (timers[i][0] <= S.tick) timers.splice(i, 1)[0][1](); carousel.rotation.y -= dt * (S.t > 9.8 && S.t < 21.8 ? .55 : 0);
-  if (!S.real) { S.t += h; if (S.t >= 24) { S.t -= 24; S.day++; tell('Почався день ' + S.day); } }
+  if (!S.real) { S.t += h * (S.rate || 1); if (S.t >= 24) { S.t -= 24; S.day++; tell('Почався день ' + S.day); } }
   for (const p of [...S.folk]) {
-    const n = p.need; p.sayT = 0; n.food -= 4.2 * h; n.talk -= 3.5 * h; n.fun -= 4 * h; n.money += (p.guest ? 1 : .2) * h; n.rest -= 4.3 * (S.real ? h * .25 : h); if (p.say && (p.say.left -= dt) <= 0) p.say = null; if (p.me) n.money = clamp(p.cash, 0, 100); if (p.keepFor && S.tick > p.keepFor && !p.step?.carry) { p.carry = 0; p.keepFor = 0; }
+    const n = p.need; p.sayT = 0; if (p.gest && (p.gest.left -= dt) <= 0) p.gest = null; n.food -= 4.2 * h; n.talk -= 3.5 * h; n.fun -= 4 * h; n.money += (p.guest ? 1 : .2) * h; n.rest -= 4.3 * (S.real ? h * .25 : h * Math.max(.4, S.rate || 1)); if (p.say && (p.say.left -= dt) <= 0) p.say = null; if (p.me) n.money = clamp(p.cash, 0, 100); if (p.keepFor && S.tick > p.keepFor && !p.step?.carry) { p.carry = 0; p.keepFor = 0; }
     if (p.control) { /* керує гравець: play.js */ } else if (p.puppet) { p.puppet(p, dt); }
-    else if (p.chat > 0) { p.chat -= dt; p.moving = false; if (!/sit|eat|drink|watch|type/.test(p.pose)) p.pose = p.icon === 'grr' ? 'stand' : 'talk'; n.talk += 60 * h; if (p.chat <= 0) { p.icon = null; if (p.path.length) p.pose = ''; else p.arrived = false; } }
-    else if (p.pause > 0) { p.pause -= dt; p.moving = false; if (p.pause <= 0) { p.pose = ''; p.carry = p.keepC || 0; } }
+    else if (p.chat > 0) { p.chat -= dt; p.moving = false; if (!/sit|eat|drink|watch|type/.test(p.pose)) p.pose = 'stand'; n.talk += 60 * h; if (p.chat <= 0) { p.icon = null; if (p.path.length) p.pose = ''; else p.arrived = false; } }
+    else if (p.pause > 0) { p.pause -= dt; p.moving = false; if (p.pause <= 0) { p.pose = ''; p.carry = p.keepC || 0; if (p.goal && !p.path.length && !p.tr) p.arrived = false; } }
     else if (p.path.length || p.tr) { if (p.step?.ride && p.lv === 0 && !p.tr) p.ride = p.step.ride; if (p.tr) p.ride = 0; move(p, dt); if (p.moving && !p.guest === !p.guest && yes(dt * .012)) quirk(p); }
     else if (p.goal) perform(p, dt, h); if (p.dead) continue;
     for (const k in n) n[k] = clamp(n[k], 3, 100);
@@ -155,19 +168,14 @@ export function live(dt) {
 }
 function side(p, dt) { let ox = 0, oy = 0; if (p.moving && !p.manual && !p.tr && p.path.length > 1 && !p.path[0].soft) { const d = Math.hypot(...p.face) || 1, k = .12 + p.v * .42; ox = -p.face[1] / d * k; oy = p.face[0] / d * k; const fx = p.face[0] / d, fy = p.face[1] / d; for (const q of [-.3, 0, .35, .8]) if (N.solid(p.lv, p.x + ox * 1.2 + fx * q, p.y + oy * 1.2 + fy * q)) ox = oy = 0; } const e = Math.min(1, dt * (ox || oy ? 3 : 9)); p.ox = (p.ox || 0) + (ox - (p.ox || 0)) * e; p.oy = (p.oy || 0) + (oy - (p.oy || 0)) * e; }
 /* Випадкові дрібниці дорогою */
-const QUIRK = [['phone', 'phone', 3, ['Хто це пише?', 'Ха!', 'Уже йду, йду…']], ['look', 0, 2.4, ['Гарне небо.', 'Літак!', 'Пташка…']], ['photo', 'camera', 2, ['Зачекай, знімок.', 'Це піде в сторіс.']], ['wave', 0, 1.8, ['Привіт!', 'Агов!']], ['stretch', 0, 2, ['Ох, спина.']], ['crouch', 0, 1.9, ['Шнурок.', 'О, монетка!']]];
-function quirk(p) { if (p.ride || p.task || p.lv && yes(.5)) return; if (S.winter && p.lv === 0 && !p.cane && yes(.14) && N.cls(0, p.x, p.y) === 1) { p.trip = 1.3; p.pause = 1.5; p.keepC = p.carry; say(p, one(['Ой! Слизько.', 'Я так і хотів.', 'Ніхто не бачив…'].filter(s => !p.fem || s !== 'Я так і хотів.')), 2.6); return; } const [q, c, d, l] = one(QUIRK); p.keepC = p.carry; p.pose = q; p.pause = d; if (c) p.carry = c; if (yes(.6)) say(p, one(l), d + .8); }
+const QUIRK = [['spin', 0, 1.6, ['Ух!', 'Гарний день!']], ['laugh', 0, 2, ['Ха! Згадав жарт.', 'Хі-хі.']], ['yawn', 0, 2, ['А-а-ах…', 'Кави б.']], ['dance2', 0, 2.6, ['Ця пісня!', 'Та-да-да!']], ['think', 0, 2.2, ['Я щось забув?', 'Праворуч чи ліворуч?']], ['cold', 0, 2, ['Бр-р!', 'Апчхи!']], ['throw', 'ball', 2, ['Лови!', 'Мимо!']], ['bow', 0, 1.8, ['О, десять центів!']], ['phone', 'phone', 3, ['Хто це пише?', 'Ха!', 'Уже йду, йду…']], ['look', 0, 2.4, ['Гарне небо.', 'Літак!', 'Пташка…']], ['photo', 'camera', 2, ['Зачекай, знімок.', 'Це піде в сторіс.']], ['wave', 0, 1.8, ['Привіт!', 'Агов!']], ['stretch', 0, 2, ['Ох, спина.']], ['crouch', 0, 1.9, ['Шнурок.', 'О, монетка!']]];
+function quirk(p) { if (p.ride || p.task || p.lv && yes(.5)) return; if (S.winter && p.lv === 0 && !p.cane && yes(.14) && N.cls(0, p.x, p.y) === 1) { p.trip = 1.3; p.pause = 1.5; p.keepC = p.carry; say(p, one(['Ой! Слизько.', 'Я так і хотів.', 'Ніхто не бачив…'].filter(s => !p.fem || s !== 'Я так і хотів.')), 2.6); return; } if (S.winter && p.lv === 0 && N.cls(0, p.x, p.y) === 3 && yes(p.kid ? .5 : .1) && !p.cane) { trick(p, 'angel', 4.2); say(p, one(['Дивіться, янгол!', 'Крила вийшли!']), 3); return; } const [q, c, d, l] = one(QUIRK); if (/throw|cold/.test(q) && !S.winter || p.cane && /spin|throw/.test(q)) return; p.keepC = p.carry; p.pose = q; p.pause = d; if (c) p.carry = c; if (yes(.6)) say(p, one(l), d + .8); }
 
 /* ================= Зустрічі ================= */
-let meetT = 0; const TALK = [(a, b) => `${a} і ${b} обговорили погоду й усіх сусідів`, (a, b) => `${a} і ${b} сміялися на пів вулиці`, (a, b) => `${a} і ${b} шепотілися. Про що, ніхто не знає`, (a, b) => `${a} і ${b} сперечалися, чия кава краща`, (a, b) => `${a} і ${b} домовилися колись разом піти в кіно`, (a, b) => `${a} і ${b} постояли разом і нічого не сказали. Гарно вийшло`, (a, b) => `${a} і ${b} обмінялися рецептами`, (a, b) => `${a} і ${b} вирішують, чи буде завтра сніг`];
-function meetAll(dt) { if ((meetT -= dt) > 0) return; meetT = .35; const f = S.folk; for (let i = 0; i < f.length; i++) { const a = f[i]; if (busy(a)) continue; for (let j = i + 1; j < f.length; j++) { const b = f[j]; if (a.lv !== b.lv || busy(b) || Math.abs(a.x - b.x) > 1.7 || Math.abs(a.y - b.y) > 1.7) continue; if (a.guest && b.guest && !yes(.12) || (a.guest || b.guest) && !yes(.2)) { continue; } const k = pair(a, b); if (S.tick - (a.met[k] ?? -999) < HOUR * 2.4) continue; a.met[k] = S.tick; meet(a, b, k); break; } } }
-const busy = p => p.chat > 0 || p.hidden || p.off || p.tr || p.task || p.control || p.puppet || p.ride || p.run || p.pause > 0 || p.pose === 'lie' || p.waiting || p.goal?.spin != null || p.act === 'cinema' || N.cls(0, p.x, p.y) === 2 && p.lv === 0;
-export function meet(a, b, k = pair(a, b)) {
-  const r = S.rel[k] ?? (S.rel[k] = Math.round(rnd(5, 30))), bad = r < 0 && yes(.75), v = S.rel[k] = clamp(r + (bad ? 4 : 7), -50, 100), local = !a.guest && !b.guest, pals = `${a.n} і ${b.n}`; const sit = p => /sit|eat|drink|watch|type/.test(p.pose); if (!sit(a)) a.face = [b.x - a.x, b.y - a.y + .01]; if (!sit(b)) b.face = [a.x - b.x, a.y - b.y + .01];
-  if (bad) { a.icon = b.icon = 'grr'; a.chat = b.chat = 1; if (local) tell(v >= 0 ? pals + ' помирилися!' : pals + ' удали, що не помітили одне одного'); return; }
-  a.chat = b.chat = rnd(3.4, 5.6); a.icon = 'dots'; b.icon = v > 60 || yes(.3) ? 'heart' : 'dots'; if (yes(.6)) { const [q, w] = one(CHAT); say(a, q, 2.4); after(1.5, () => !b.dead && say(b, w, 2.6)); }
-  if (local) { const m = r < 60 && v >= 60; tell(r < 0 && v >= 0 ? pals + ' помирилися!' : m ? pals + ' тепер друзі' : one(TALK)(a.n, b.n)); if (m) { note(a, `Подружився з кимось новим: ${b.n}`.replace('Подружився', a.fem ? 'Подружилася' : 'Подружився')); note(b, `Подружився з кимось новим: ${a.n}`.replace('Подружився', b.fem ? 'Подружилася' : 'Подружився')); } }
-}
+let meetT = 0;
+function meetAll(dt) { if ((meetT -= dt) > 0) return; meetT = .35; const f = S.folk; for (let i = 0; i < f.length; i++) { const a = f[i]; if (busy(a)) continue; for (let j = i + 1; j < f.length; j++) { const b = f[j]; if (a.lv !== b.lv || busy(b) || Math.abs(a.x - b.x) > 2.1 || Math.abs(a.y - b.y) > 2.1) continue; if (a.guest && b.guest && !yes(.07) || (a.guest || b.guest) && !yes(.1)) { continue; } const k = pair(a, b); if (S.tick - (a.met[k] ?? -999) < HOUR * 2) { if (a.moving && b.moving && !a.guest && S.tick - (a.hey || 0) > 14 && (S.rel[k] || 0) > 25 && yes(.25)) { a.hey = b.hey = S.tick; a.gest = {k: 'wave', left: 1.4, len: 1.4}; b.gest = {k: one(['wave', 'five', 'nod']), left: 1.4, len: 1.4}; if (yes(.5)) say(a, one([`Ще раз привіт!`, 'Знову ти!', 'О, давно не бачилися!']), 2); } continue; } a.met[k] = S.tick; meet(a, b, k); break; } } }
+const busy = p => p.act === 'meet' || p.chat > 0 || p.hidden || p.off || p.tr || p.task || p.control || p.puppet || p.ride || p.run || p.pause > 0 || p.pose === 'lie' || p.waiting || p.goal?.spin != null || p.act === 'cinema' || N.cls(0, p.x, p.y) === 2 && p.lv === 0;
+export function meet(a, b, k = pair(a, b)) { S.rel[k] ??= Math.round(rnd(5, 30)); a.met[k] = S.tick; const sit = p => /sit|eat|drink|watch|type/.test(p.pose); if (!sit(a)) a.face = [b.x - a.x, b.y - a.y + .01]; if (!sit(b)) b.face = [a.x - b.x, a.y - b.y + .01]; hooks.talk?.(a, b); }
 
 /* ================= Гості міста: приїздять і їдуть ================= */
 let gT = 2; const CURVE = [[0, .06], [5, .04], [7, .3], [9, .7], [12, .95], [15, .85], [18, 1], [20, .85], [22, .4], [24, .08]]; export const flow = t => { let i = 1; while (CURVE[i][0] < t) i++; const [a, u] = CURVE[i - 1], [b, w] = CURVE[i]; return u + (w - u) * (t - a) / (b - a); };

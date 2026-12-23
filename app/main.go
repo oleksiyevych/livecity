@@ -1,6 +1,6 @@
 //go:build windows
 
-// Живе місто: програма для Windows. Місто лежить на робочому столі замість шпалер, а за клавішами Ctrl+Alt+G виходить на весь екран, щоб грати.
+// Живе місто: програма для Windows. Місто лежить на робочому столі замість шпалер, слухається миші просто там, а за клавішами Ctrl+Alt+G виходить на весь екран.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -37,9 +38,10 @@ const (
 	host  = "city.local"
 
 	wmTray, wmRun, wmShow        = 0x8001, 0x8002, 0x8003
-	idPlay, idWatch, idWall      = 1, 2, 3
+	idWatch, idWall              = 2, 3
 	idAuto, idExit, idWeb, idMon = 10, 11, 12, 100
 	idNew                        = 13
+	wmMouse                      = 0x8004
 	artifact                     = "https://claude.ai/artifact/XUi7JZaWbYbB8rz1G1Acgw"
 )
 
@@ -58,6 +60,9 @@ var (
 	queue         []func()
 	dir           = filepath.Join(os.Getenv("LocalAppData"), "LiveCity")
 	conf          struct{ Monitor string }
+	mouseOn       atomic.Bool // сторінка дозволяє керувати містом із робочого столу
+	onDesk        atomic.Bool // місто лежить на столі й не закрите
+	area          atomic.Value
 	quitting      bool
 	embedded      bool
 	placed        rect
@@ -213,6 +218,7 @@ func attach() bool {
 	}
 	attached = true
 	placed = m.r
+	area.Store(m.r)
 	logf("шпалери: raised=%v worker=%x view=%x %v", raised, workerW, defView, m.r)
 	return true
 }
@@ -243,8 +249,283 @@ func setMode(m string) {
 		front()
 	}
 	wake()
+	untype()
 	pause(false)
+	onDesk.Store(mode == "wall")
+	inset()
 	send("mode", mode)
+}
+
+// скільки місця з країв займає панель завдань: сторінка відсуває від неї свої кнопки
+func inset() {
+	m := target()
+	if mode != "wall" {
+		m.work = m.r
+	}
+	send("inset", map[string]int32{"l": m.work.L - m.r.L, "t": m.work.T - m.r.T, "r": m.r.R - m.work.R, "b": m.r.B - m.work.B})
+}
+
+/* ---------- Мишка на робочому столі ---------- */
+// Над містом лежать значки, тому мишку отримує стіл, а не ми. Поки курсор над порожнім місцем столу, програма слухає мишку й передає рухи сторінці.
+// Над іншими вікнами й значками вона не слухає нічого, клавіатуру не чує ніколи.
+type mouse struct {
+	K    string `json:"k"`
+	X, Y int32
+	D    int32
+}
+type point struct{ X, Y int32 }
+
+var (
+	mq       []mouse
+	mqMu     sync.Mutex
+	hookID   uintptr
+	held     bool
+	iconSeen bool
+	desk     uintptr // список значків під курсором
+	seen     = map[string]bool{}
+)
+
+func (m mouse) MarshalJSON() ([]byte, error) {
+	return []byte(fmt.Sprintf(`{"k":%q,"x":%d,"y":%d,"d":%d}`, m.K, m.X, m.Y, m.D)), nil
+}
+func push(k string, p point, d int32) {
+	r, _ := area.Load().(rect)
+	mqMu.Lock()
+	n := len(mq)
+	if n > 0 && k == "move" && mq[n-1].K == "move" {
+		mq[n-1].X, mq[n-1].Y = p.X-r.L, p.Y-r.T
+	} else {
+		mq = append(mq, mouse{k, p.X - r.L, p.Y - r.T, d})
+	}
+	mqMu.Unlock()
+	if n == 0 {
+		call("PostMessageW", hwnd, wmMouse, 0, 0)
+	}
+}
+func className(w uintptr) string {
+	var c [64]uint16
+	call("GetClassNameW", w, uintptr(unsafe.Pointer(&c)), 64)
+	return windows.UTF16ToString(c[:])
+}
+func overDesk(p point) bool {
+	r, ok := area.Load().(rect)
+	if !ok || p.X < r.L || p.Y < r.T || p.X >= r.R || p.Y >= r.B {
+		return false
+	}
+	w := call("WindowFromPoint", uintptr(uint32(p.X))|uintptr(uint32(p.Y))<<32)
+	if w == 0 {
+		return false
+	}
+	desk = 0
+	switch className(w) {
+	case "SysListView32":
+		desk = w
+	case "SHELLDLL_DefView", "Progman", "WorkerW", class:
+	default:
+		if !strings.HasPrefix(className(w), "Chrome_") {
+			return false
+		}
+	}
+	n := className(call("GetAncestor", w, 2))
+	return n == "Progman" || n == "WorkerW"
+}
+func ask(w, msg uintptr) int32 { // запитати стіл, але не чекати на нього довше за мить
+	r := ^uintptr(0)
+	if w == 0 || call("SendMessageTimeoutW", w, msg, 0, 0, 2, 60, uintptr(unsafe.Pointer(&r))) == 0 {
+		return -1
+	}
+	return int32(r)
+}
+
+var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
+	if int32(n) >= 0 {
+		i := (*struct {
+			P     point
+			Data  uint32
+			Flags uint32
+			Time  uint32
+			Extra uintptr
+		})(unsafe.Pointer(lp))
+		switch wp {
+		case 0x200:
+			push("move", i.P, 0)
+		case 0x201:
+			if hot := overDesk(i.P); hot && ask(desk, 0x103D) != -1 {
+				if !iconSeen {
+					iconSeen = true
+					logf("клік по значку лишаю столу")
+				}
+			} else if hot { // LVM_GETHOTITEM: під курсором немає значка
+				held = true
+				push("move", i.P, 0)
+				push("down", i.P, 0)
+				if ask(desk, 0x1032) <= 0 { // вибрані значки спершу мають згаснути, тоді клік бачить і стіл
+					return 1
+				}
+			}
+		case 0x202:
+			if held {
+				held = false
+				push("up", i.P, 0)
+				if ask(desk, 0x1032) <= 0 {
+					return 1
+				}
+			}
+		case 0x20A:
+			if overDesk(i.P) {
+				push("wheel", i.P, int32(int16(i.Data>>16)))
+				return 1
+			}
+		}
+	}
+	return call("CallNextHookEx", 0, n, wp, lp)
+})
+
+func mouseThread() {
+	runtime.LockOSThread()
+	var m struct {
+		Wnd  uintptr
+		Msg  uint32
+		W, L uintptr
+		Time uint32
+		X, Y int32
+		_    uint32
+	}
+	inst, _, _ := k32.NewProc("GetModuleHandleW").Call(0)
+	timer := call("SetTimer", 0, 0, 70, 0)
+	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
+		if m.Msg != 0x113 || m.W != timer {
+			continue
+		}
+		var p point
+		call("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+		on := held || onDesk.Load() && mouseOn.Load() && overDesk(p)
+		if on && hookID == 0 {
+			hookID = call("SetWindowsHookExW", 14, hookProc, inst, 0)
+			push("move", p, 0)
+		} else if !on && hookID != 0 {
+			call("UnhookWindowsHookEx", hookID)
+			hookID = 0
+			push("leave", p, 0)
+		}
+		if held && call("GetAsyncKeyState", 1)&0x8000 == 0 && hookID != 0 && !onDesk.Load() {
+			held = false
+		}
+	}
+}
+
+/* ---------- Поле для тексту поверх робочого столу ---------- */
+type typing struct {
+	X, Y, W, H, Size int32
+	V                string
+	Set              bool
+}
+
+var (
+	box, edit, editFont uintptr
+	editBrush           uintptr
+	mute                bool
+)
+
+func gdi(p string, a ...uintptr) uintptr {
+	r, _, _ := windows.NewLazySystemDLL("gdi32.dll").NewProc(p).Call(a...)
+	return r
+}
+func editText() string {
+	n := call("GetWindowTextLengthW", edit)
+	b := make([]uint16, n+1)
+	call("GetWindowTextW", edit, uintptr(unsafe.Pointer(&b[0])), n+1)
+	return strings.ReplaceAll(windows.UTF16ToString(b), "\r\n", "\n")
+}
+
+var editProc = syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case 0x133: // кольори поля
+		gdi("SetTextColor", wp, 0xD9ECE9)
+		gdi("SetBkColor", wp, 0x22241A)
+		return editBrush
+	case 0x111:
+		if wp>>16 == 0x300 && !mute {
+			send("typed", map[string]string{"k": "text", "v": editText()})
+		}
+		return 0
+	case 0x6:
+		if wp&0xffff == 0 {
+			ui(untype)
+		} else if edit != 0 {
+			call("SetFocus", edit)
+		}
+		return 0
+	}
+	return call("DefWindowProcW", h, msg, wp, lp)
+})
+
+func typeAt(t typing) {
+	if mode != "wall" {
+		return
+	}
+	pad := t.Size * 9 / 14
+	x, y := uintptr(placed.L+t.X+1), uintptr(placed.T+t.Y+1)
+	if box == 0 {
+		inst, _, _ := k32.NewProc("GetModuleHandleW").Call(0)
+		editBrush = gdi("CreateSolidBrush", 0x22241A)
+		c := wndClass{Proc: editProc, Inst: inst, Cursor: call("LoadCursorW", 0, 32513), Brush: editBrush, Name: ptr(class + "Edit")}
+		c.Size = uint32(unsafe.Sizeof(c))
+		call("RegisterClassExW", uintptr(unsafe.Pointer(&c)))
+		box = call("CreateWindowExW", 0x80|8, ptr(class+"Edit"), ptr(name), wsPopup, x, y, uintptr(t.W-2), uintptr(t.H-2), 0, 0, inst, 0)
+		edit = call("CreateWindowExW", 0, ptr("EDIT"), 0, wsChild|0x10000000|0x4|0x40, uintptr(pad), uintptr(pad*7/9), uintptr(t.W-2-pad*2), uintptr(t.H-2-pad*14/9), box, 0, inst, 0)
+		editFont = gdi("CreateFontW", uintptr(-t.Size), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr("Segoe UI"))
+		call("SendMessageW", edit, 0x30, editFont, 1)
+		call("SendMessageW", edit, 0xC5, 600, 0)
+	} else {
+		call("SetWindowPos", box, ^uintptr(0), x, y, uintptr(t.W-2), uintptr(t.H-2), 0x10)
+		call("SetWindowPos", edit, 0, uintptr(pad), uintptr(pad*7/9), uintptr(t.W-2-pad*2), uintptr(t.H-2-pad*14/9), 0x14)
+	}
+	if t.Set && t.V != editText() {
+		mute = true
+		s, _ := windows.UTF16PtrFromString(strings.ReplaceAll(t.V, "\n", "\r\n"))
+		call("SetWindowTextW", edit, uintptr(unsafe.Pointer(s)))
+		call("SendMessageW", edit, 0xB1, 60000, 60000)
+		mute = false
+	}
+	if call("GetForegroundWindow") != box {
+		me, _, _ := k32.NewProc("GetCurrentThreadId").Call()
+		f := call("GetWindowThreadProcessId", call("GetForegroundWindow"), 0)
+		call("AttachThreadInput", me, f, 1)
+		call("ShowWindow", box, 5)
+		call("SetForegroundWindow", box)
+		call("SetFocus", edit)
+		call("AttachThreadInput", me, f, 0)
+		if !seen["edit"] {
+			seen["edit"] = true
+			logf("поле для тексту: у фокусі %v", call("GetForegroundWindow") == box)
+		}
+	}
+}
+func untype() {
+	if box != 0 {
+		b := box
+		box, edit = 0, 0
+		call("DestroyWindow", b)
+		gdi("DeleteObject", editFont)
+		send("typed", map[string]string{"k": "end"})
+	}
+}
+func editKey(msg uint32, w uintptr) bool { // Enter, Esc і Ctrl+A у полі
+	if msg != 0x100 {
+		return false
+	}
+	switch {
+	case w == 13 && call("GetKeyState", 16)&0x8000 == 0:
+		send("typed", map[string]string{"k": "enter", "v": editText()})
+	case w == 27:
+		untype()
+	case w == 'A' && call("GetKeyState", 17)&0x8000 != 0:
+		call("SendMessageW", edit, 0xB1, 0, ^uintptr(0))
+	default:
+		return false
+	}
+	return true
 }
 
 // WebView2 запам’ятовує вікно схованим, якщо воно таким було під час створення чи перенесення, і не малює жодного кадру.
@@ -291,7 +572,7 @@ type notify struct {
 func tray(op uintptr, title, text string) {
 	n := notify{Wnd: hwnd, ID: 1, Flags: 7, Msg: wmTray, Icon: icon}
 	n.Size = uint32(unsafe.Sizeof(n))
-	copy(n.Tip[:], windows.StringToUTF16(name+": Ctrl+Alt+G, щоб грати"))
+	copy(n.Tip[:], windows.StringToUTF16(name+": Ctrl+Alt+G"))
 	if text != "" {
 		n.Flags |= 16
 		n.InfoFlags = 1
@@ -311,8 +592,7 @@ func menu() {
 		}
 		call("AppendMenuW", h, f, id, ptr(s))
 	}
-	item(m, idPlay, "Грати за себе\tCtrl+Alt+G", mode == "play")
-	item(m, idWatch, "Спостерігати на весь екран", mode == "watch")
+	item(m, idWatch, "На весь екран\tCtrl+Alt+G", mode != "wall")
 	item(m, idWall, "Лежати на робочому столі", mode == "wall")
 	call("AppendMenuW", m, 0x800, 0, 0)
 	if l := monitors(); len(l) > 1 {
@@ -337,8 +617,6 @@ func menu() {
 	id := call("TrackPopupMenu", m, 0x100|0x80|0x20, uintptr(p[0]), uintptr(p[1]), 0, hwnd, 0)
 	call("DestroyMenu", m)
 	switch {
-	case id == idPlay:
-		setMode("play")
 	case id == idWatch:
 		setMode("watch")
 	case id == idWall:
@@ -454,12 +732,13 @@ func weather(zone string) any {
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */
-const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));window.cityHost={_:(k,v)=>k==='weather'?(q[v.id]&&q[v.id](v.v)):cb[k]&&cb[k](v),weather:()=>new Promise(r=>{q[++id]=r;s({k:'weather',id,v:Intl.DateTimeFormat().resolvedOptions().timeZone})}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));window.cityHost={_:(k,v)=>k==='weather'?(q[v.id]&&q[v.id](v.v)):cb[k]&&cb[k](v),weather:()=>new Promise(r=>{q[++id]=r;s({k:'weather',id,v:Intl.DateTimeFormat().resolvedOptions().timeZone})}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,mouse:on=>s({k:'mouse',v:on?'1':''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
 
 func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 	var m struct {
-		K, V string
-		ID   int
+		K, V, H string
+		ID      int
+		T       typing
 	}
 	if json.Unmarshal([]byte(s), &m) != nil {
 		return
@@ -467,9 +746,18 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 	switch m.K {
 	case "ready":
 		ready = true
+		inset()
 		send("mode", mode)
+	case "mouse":
+		mouseOn.Store(m.V != "")
+	case "type":
+		ui(func() { typeAt(m.T) })
+	case "untype":
+		ui(untype)
+	case "notify":
+		ui(func() { balloon(m.H, m.V) })
 	case "mode":
-		if m.V == "wall" || m.V == "watch" || m.V == "play" {
+		if m.V == "wall" || m.V == "watch" {
 			ui(func() { setMode(m.V) })
 		}
 	case "open":
@@ -634,6 +922,7 @@ func tick() {
 			}
 		}
 		pause(hide)
+		onDesk.Store(attached && !hide)
 	} else {
 		pause(call("IsIconic", hwnd) != 0)
 	}
@@ -661,23 +950,38 @@ func proc(h, msg, wp, lp uintptr) uintptr {
 			f()
 		}
 		return 0
+	case msg == wmMouse:
+		mqMu.Lock()
+		q := mq
+		mq = nil
+		mqMu.Unlock()
+		for _, e := range q {
+			if e.K != "move" && !seen[e.K] {
+				seen[e.K] = true
+				logf("мишка на столі: %s %d,%d", e.K, e.X, e.Y)
+			}
+		}
+		if len(q) > 0 {
+			send("mouse", q)
+		}
+		return 0
 	case msg == wmTray:
 		if lp == 0x205 || lp == 0x7B {
 			menu()
 		} else if lp == 0x203 || lp == 0x202 {
 			if mode == "wall" {
-				setMode("play")
+				setMode("watch")
 			} else {
 				call("SetForegroundWindow", hwnd)
 			}
 		}
 		return 0
 	case msg == wmShow:
-		setMode("play")
+		setMode("watch")
 		return 0
 	case msg == 0x312: // Ctrl+Alt+G
 		if mode == "wall" {
-			setMode("play")
+			setMode("watch")
 		} else {
 			setMode("wall")
 		}
@@ -857,8 +1161,9 @@ func main() {
 		logf("Ctrl+Alt+G зайняте")
 	}
 	call("SetTimer", hwnd, 1, 1000, 0)
+	go mouseThread()
 	if !wall {
-		balloon(name, "Ctrl+Alt+G кладе місто на робочий стіл і повертає назад. Решта в меню цього значка.")
+		balloon(name, "Ctrl+Alt+G кладе місто на робочий стіл і повертає назад. На столі його теж можна клікати.")
 	}
 	if version != "0" && os.Getenv("LIVECITY_NOUPDATE") == "" {
 		go func() {
@@ -879,6 +1184,9 @@ func main() {
 		_    uint32
 	}
 	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&msg)), 0, 0, 0)) > 0 {
+		if edit != 0 && msg.Wnd == edit && editKey(msg.Msg, msg.W) {
+			continue
+		}
 		call("TranslateMessage", uintptr(unsafe.Pointer(&msg)))
 		call("DispatchMessageW", uintptr(unsafe.Pointer(&msg)))
 	}

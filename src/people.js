@@ -53,7 +53,8 @@ export function moveDog(d, tx, ty, z, dt, clock, k = 5, far = 9) { // пес б�
 /* ---------- Поза ---------- */
 export function pose(p, dt, clock, wet) {
   const m = p.m, hide = p.hidden || p.off; m.skin.visible = !hide; if (p.ghost) p.ghost.visible = !hide; if (hide) return;
-  const mv = p.moving, run = p.run && mv, w = p.walk * (run ? 2.7 : 3.4) / (p.kid ? .8 : 1), s = mv ? Math.sin(w) : 0, q = mv ? '' : p.pose, sit = q === 'sit' || q === 'eat' || q === 'type' || q === 'drink' || q === 'watch', c = clock + p.v * 9, sn = Math.sin; let AL = -s * .6, AR = s * .6, L = s * .7, R = -L, z = 0, hx = sn(c * .7) * .04, hy = mv ? 0 : sn(c * .45) * .35, bx = 0, by = 0, bz = 0;
+  const mv = p.moving, run = p.run && mv, w = p.walk * (run ? 2.7 : 3.4) / (p.kid ? .8 : 1), s = mv ? Math.sin(w) : 0, q = mv ? '' : p.pose, sit = q === 'sit' || q === 'eat' || q === 'type' || q === 'drink' || q === 'watch', c = clock + p.v * 9, sn = Math.sin; let SP = 0, spin = 0, AL = -s * .6, AR = s * .6, L = s * .7, R = -L, z = 0, hx = sn(c * .7) * .04, hy = mv ? 0 : sn(c * .45) * .35, bx = 0, by = 0, bz = 0;
+  if (q === 'angel') { const u = sn(c * 4) * .5 + .5; m.g.position.set(p.x, p.z + .1, p.y); m.g.rotation.set(-Math.PI / 2, 0, 0); m.turn = 0; m.L.scale.setScalar(1); m.R.scale.setScalar(1); m.um.scale.setScalar(HID); m.AL.rotation.set(0, 0, -.2 - u * 1.9); m.AR.rotation.set(0, 0, .2 + u * 1.9); m.L.rotation.set(0, 0, -u * .4); m.R.rotation.set(0, 0, u * .4); m.head.rotation.set(0, 0, 0); m.body.rotation.set(0, 0, 0); m.body.position.y = 0; m.body.scale.set(1, 1, 1); return; } if (m.L.rotation.z) m.L.rotation.z = m.R.rotation.z = 0;
   if (q === 'lie') { m.g.position.set(p.x, p.z + .47, p.y); m.g.rotation.set(-Math.PI / 2, 0, 0); m.turn = 0; m.L.scale.setScalar(HID); m.R.scale.setScalar(HID); m.um.scale.setScalar(HID); m.AL.rotation.x = m.AR.rotation.x = 0; m.head.rotation.set(0, .5, 0); m.body.rotation.set(0, 0, 0); m.body.position.y = 0; m.body.scale.set(1, 1, .7 + sn(c * 1.6) * .02); return; }
   m.L.scale.setScalar(1); m.R.scale.setScalar(1); m.body.scale.set(1, 1, 1); m.turn = turnTo(m.turn, Math.atan2(p.face[0], p.face[1]), 1 - Math.exp(-dt * 11));
   if (mv) { z = Math.abs(Math.cos(w)) * (run ? .09 : .035); if (run) { bx = .16; L *= 1.45; R *= 1.45; AL = -s * 1.1 - .5; AR = s * 1.1 - .5; } if (p.ride) { z = p.ride === 'skate' ? .05 : .2; const g = sn(clock * 3.2 + p.v * 6); L = p.ride === 'skate' ? g * .5 : 0; R = p.ride === 'skate' ? -g * .5 : .12; bx = p.ride === 'skate' ? .18 : .05; AL = p.ride === 'skate' ? g * .7 : -.95; AR = p.ride === 'skate' ? -g * .7 : -.95; bz = p.ride === 'skate' ? g * .12 : 0; } }
@@ -80,10 +81,29 @@ export function pose(p, dt, clock, wet) {
   else if (q === 'cold') { AL = AR = -1 + sn(c * 16) * .06; bz = sn(c * 16) * .012; }
   else if (q === 'spray') { AL = AR = -1.3; bx = -.08 + sn(c * 12) * .015; }
   else if (q === 'carry') { AL = AR = -1.2; }
+  else if (q === 'dance2') { bz = sn(c * 5) * .16; by = sn(c * 2.5) * .7; z = Math.abs(sn(c * 5)) * .08; AL = -1.2 + sn(c * 5) * .9; AR = -1.2 - sn(c * 5) * .9; L = sn(c * 5) * .35; R = -L; }
+  else if (q === 'spin') { spin = c * 5.5; AL = AR = -.4; SP = 1.2; z = Math.abs(sn(c * 6)) * .1; }
+  else if (q === 'laugh') { bx = -.12; hx = -.28 + sn(c * 16) * .05; z = Math.abs(sn(c * 16)) * .03; AL = AR = -.7; }
+  else if (q === 'clap') { AL = AR = -1.35; SP = -.12 + sn(c * 14) * .22; z = Math.abs(sn(c * 7)) * .04; }
+  else if (q === 'bow') { bx = .35 + sn(c * 2.2) * .45; AL = .3; AR = -.9; }
+  else if (q === 'think') { AR = -2.35; SP = -.1; hx = .16; hy = sn(c * .8) * .25; bz = .04; AL = -.7; }
+  else if (q === 'yawn') { const u = (sn(c * 1.3) + 1) / 2; AL = AR = -2.9 * u; SP = .3 * u; hx = -.35 * u; bx = -.12 * u; }
+  else if (q === 'squat') { const u = (sn(c * 2.6) + 1) / 2; z = -.24 * u; L = -1.15 * u; R = L; bx = .3 * u; AL = AR = -1.5; }
+  else if (q === 'pushup') { bx = 1.3 + sn(c * 3.4) * .09; AL = AR = -1.45; hx = -.45; }
+  else if (q === 'juggle') { AL = -1.2 + sn(c * 9) * .5; AR = -1.2 - sn(c * 9) * .5; hx = -.3; }
+  else if (q === 'stir') { AR = -1.15 + sn(c * 5) * .14; SP = sn(c * 5 + 1.57) * .14; AL = -.85; hx = .26; }
+  else if (q === 'wipe') { AR = -1.1; by = sn(c * 3.4) * .32; bx = .22; AL = -.3; hx = .18; }
+  else if (q === 'pour') { AR = -1.7 + sn(c * 1.6) * .3; AL = -1; hx = .22; }
+  else if (q === 'water') { AR = -1.25 + sn(c * 1.4) * .12; bx = .18; by = sn(c * .8) * .3; hx = .2; }
+  else if (q === 'point') { AR = -1.65; SP = .12; hy = -.35; }
   else if (q === 'ride') { z = .32; L = R = -.9; AL = AR = -1.1; }
+  if (p.gest && !p.trip) { const e_ = Math.min(1, (p.gest.len - p.gest.left) * 5, p.gest.left * 5), k_ = p.gest.k, mix = (a, b) => a + (b - a) * e_, set = (a, b, s = 0) => { AL = mix(AL, a); AR = mix(AR, b); SP = mix(SP, s); };
+    if (k_ === 'talk') set(sn(c * 3.1) > .2 ? -.8 : -.2, -.95 + sn(c * 5) * .35); else if (k_ === 'nod') hx = mix(hx, .12 + sn(c * 9) * .2); else if (k_ === 'shrug') { set(-.75, -.75, .75); hy = mix(hy, .3); bz = mix(bz, .06); } else if (k_ === 'point') { set(AL, -1.55, .15); hy = mix(hy, -.3); } else if (k_ === 'think') { set(-.7, -2.35, -.1); hx = mix(hx, .16); }
+    else if (k_ === 'laugh') { set(-.8, -.8); hx = mix(hx, -.3 + sn(c * 17) * .06); bx = mix(bx, sit ? -.08 : -.14); z += Math.abs(sn(c * 17)) * .03 * e_; } else if (k_ === 'clap') set(-1.35, -1.35, -.1 + sn(c * 15) * .2); else if (k_ === 'hug') { set(-1.5, -1.5, -.08); bx = mix(bx, .16); hx = mix(hx, .12); } else if (k_ === 'five') { set(AL, -2.7); bx = mix(bx, .08); } else if (k_ === 'angry') { set(-.5, -.5 - Math.max(0, sn(c * 8)) * .9, .45); hx = mix(hx, .14); hy = sn(c * 7) * .3 * e_; }
+    else if (k_ === 'wave') set(AL, -2.75 + sn(c * 10) * .25, .1); else if (k_ === 'cheer') { set(-2.8, -2.8, .15); if (!sit) z += Math.max(0, sn(c * 8)) * .2 * e_; } else if (k_ === 'yawn') { set(-2.7, -2.7, .3); hx = mix(hx, -.35); } else if (k_ === 'stretch') { set(-2.9, -2.9, .1); bz = sn(c * 2) * .16 * e_; } else if (k_ === 'look') { hx = mix(hx, -.25); hy = sn(c * 1.3) * .8 * e_; } }
   if (p.carry && q !== 'phone' && q !== 'photo') { if (mv || !q || q === 'stand' || q === 'look') AR = p.carry === 'box' ? -1.2 : -.95; if (p.carry === 'box') AL = -1.2; } if (p.cane) AR = -.12 + s * .2; if (p.hop > 0) { p.hop -= dt; z += Math.abs(sn(p.hop * 9)) * .3; } if (p.trip > 0) { p.trip -= dt; bx = 1.3 * Math.min(1, p.trip); }
   if (wet && !p.ride && !p.kid) { m.um.scale.setScalar(1); AR = -1.7; } else m.um.scale.setScalar(HID);
-  const k = m.k / 1.72; m.g.position.set(p.x + (p.ox || 0), p.z + z * k, p.y + (p.oy || 0)); m.g.rotation.set(0, m.turn, 0); m.body.rotation.set(bx, by, bz); m.L.rotation.x = L; m.R.rotation.x = R; m.AL.rotation.x = AL; m.AR.rotation.x = AR; m.AL.rotation.z = -.14 - (q === 'cheer' || q === 'photo' ? -.3 : 0); m.head.rotation.set(hx, hy, 0);
+  const k = m.k / 1.72; m.g.position.set(p.x + (p.ox || 0), p.z + z * k, p.y + (p.oy || 0)); m.g.rotation.set(0, m.turn + spin, 0); m.body.rotation.set(bx, by, bz); m.L.rotation.x = L; m.R.rotation.x = R; m.AL.rotation.x = AL; m.AR.rotation.x = AR; m.AL.rotation.z = -.14 - (q === 'cheer' || q === 'photo' ? -.3 : 0) - SP; m.AR.rotation.z = .14 + SP; m.head.rotation.set(hx, hy, 0);
   if (p.held !== p.carry) hold(p);
 }
 /* Речі в руках */
