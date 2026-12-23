@@ -5,8 +5,9 @@ export const RX = [[8, 14], [58, 66], [104, 110]], RY = [[10, 16], [46, 57], [90
 const inR = (v, l) => l.findIndex(([a, b]) => v > a && v < b);
 export const CLS = {none: 0, walk: 1, zebra: 2, lawn: 3, road: 5};
 
+export function addLevel(i) { const L = levels[i], w = Math.round(L.w / Q), h = Math.round(L.h / Q); grids[i] = {x: L.x, y: L.y, z: L.z, w, h, solid: new Uint8Array(w * h), cls: new Uint8Array(w * h).fill(1), zeb: new Uint8Array(w * h), g: new Float32Array(w * h), from: new Int32Array(w * h), st: new Int32Array(w * h), comp: new Int32Array(w * h)}; }
 export function init(lawns, ways) {
-  levels.forEach((L, i) => { const w = Math.round(L.w / Q), h = Math.round(L.h / Q); grids.push({x: L.x, y: L.y, z: L.z, w, h, solid: new Uint8Array(w * h), cls: new Uint8Array(w * h).fill(1), zeb: new Uint8Array(w * h), g: new Float32Array(w * h), from: new Int32Array(w * h), st: new Int32Array(w * h), comp: new Int32Array(w * h)}); });
+  levels.forEach((L, i) => addLevel(i));
   solids.forEach(s => add(s)); const G = grids[0], paint = (x0, y0, x1, y1, f) => { for (let j = Math.floor((y0 - G.y) / Q); j < (y1 - G.y) / Q; j++) for (let i = Math.floor((x0 - G.x) / Q); i < (x1 - G.x) / Q; i++) if (i >= 0 && j >= 0 && i < G.w && j < G.h) { const x = G.x + (i + .5) * Q, y = G.y + (j + .5) * Q; if (x > x0 && x < x1 && y > y0 && y < y1) f(j * G.w + i); } };
   for (const [x, y, w, h] of lawns) paint(x, y, x + w, y + h, n => G.cls[n] = 3);
   for (const [x, y, r] of ways) paint(x - r, y - r, x + r, y + r, n => { if (G.cls[n] === 3) G.cls[n] = 1; });

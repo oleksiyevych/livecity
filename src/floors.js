@@ -73,6 +73,33 @@ function rescue(x, y, w, h) {
   pair('dutyWork', x + 4, y + 4.6, OAK, {pose: 'drink'}); desk(x + 8, y + 1.4, '#5d93a0'); chair(x + 9, y + 2.4, 0, -1); bed(x + 8.4, y + 5.6, '#33586b', 1.3); sofa(x, y + 6, '#a4343a'); for (let i = 0; i < 3; i++) { const g = new THREE.TorusGeometry(.3, .09, 6, 14); g.rotateX(Math.PI / 2); g.translate(x + 5.6 + i * .8, .1, y + h - .7); K.B.put(g, '#d8dcda', () => 1); } plant(x + w - 1, y + h - 1); room(x, y, w, h, {open: [0, 24]}); }
 const home = (x, y, id, s) => cottage(x, y, id, {...C.FLATS[s % 5], wall: C.FLATS[(s * 2 + 1) % 5].wall, quilt: C.FLATS[(s + 2) % 5].quilt, doors: []});
 
+/* ---------- Крамниці в нових домах ---------- */
+function sweets(x, y) {
+  base(x, y, 11, 9, '#f0dcd6', '#a8506a', ['v2', 'v5']); tiles(x, y, 11, 9, '#f1e6dc', '#e6c9cc', .7); C.seams(x, y); oven(x + 7.6, y); fridge(x + 6.4, y); for (const q of [1, 2, 3]) shelf(x + q, y, ['#c96f7c', '#e8dccb', '#d8a640', '#8d6b93'], 1.6);
+  counter(x + 1, y + 2.9, 5, '#a8506a', '#f1ead8'); const S = ['#c96f7c', '#f1ead8', '#7a4636', '#d8a640', '#8fae52']; for (let i = 0; i < 9; i++) { cyl(x + 1.4 + i * .5, y + 3.2 + (i % 2) * .2, .74, .14, .13, .14, S[i % 5], 10); sph(x + 1.4 + i * .5, y + 3.2 + (i % 2) * .2, .93, .06, '#c9473a', 1, 1, 1, 6); } glass(x + 1.1, y + 2.92, .74, 4.8, .04, .42);
+  cyl(x + 9.6, y + 4, 0, .3, .1, .7, WHITE, 14); for (const [z, r, c] of [[.7, .5, '#f1ead8'], [.95, .38, '#c96f7c'], [1.2, .25, '#f1ead8']]) cyl(x + 9.6, y + 4, z, r, r, .25, c, 18);
+  for (const [a, b] of [[3, 7], [7, 6.4]]) pair('sweets', x + a, y + b, '#e6c9cc', {pose: 'eat'}); for (const a of [2.2, 3.4, 4.6]) sp('sweets', x + a, y + 4.4, U); sp('sweetsWork', x + 3.4, y + 2.1, D, {pose: 'work'}); plant(x + 10, y + 1.4); room(x, y, 11, 9, {open: [9, 21]}); }
+function pets(x, y) {
+  base(x, y, 11, 9, '#d8e2cf', '#2f7a5c', ['v2', 'v5']); planks(x, y, 11, 9, '#c2a27a'); C.seams(x, y);
+  for (let i = 0; i < 4; i++) { const a = x + .6 + i * 1.7; box(a, y + .1, 0, 1.5, .7, .7, NUT, .02); const g = new THREE.BoxGeometry(1.4, .62, .6); g.translate(a + .75, 1.03, y + .45); K.B.add('sky', g); for (let q = 0; q < 3; q++) sph(a + .35 + q * .4, y + .8, .9 + (q % 2) * .25, .07, ['#e98a3a', '#ffd04a', '#c9473a'][q], 1.6, 1, .5, 6); }
+  counter(x + 7.6, y + 2, 3, '#2f7a5c'); for (const v of [3, 5.4]) { box(x + 1, y + v, 0, 3.4, .8, .9, NUT, .02); for (let i = 0; i < 7; i++) box(x + 1.1 + i * .46, y + v + .12, .9, .38, .5, .3 + (i % 3) * .1, ['#c9473a', '#e0a63c', '#4f8f5a', '#3f7fa0'][i % 4], .04); }
+  for (const [u, v, c] of [[6.4, 6.8, '#d98a3a'], [8.4, 7.2, '#8a5a34'], [7.4, 5.6, '#e6e3da']]) { cyl(x + u, y + v, 0, .5, .55, .16, '#a4493a', 16); sph(x + u, y + v, .28, .26, c, 1.4, .7, 1, 9); sph(x + u + .3, y + v + .1, .38, .14, c, 1, 1, 1, 8); }
+  for (const [a, b] of [[1.6, 1.6], [3.4, 1.6], [5.2, 1.6]]) sp('pets', x + a, y + b, U, {pose: 'look0'}); sp('pets', x + 6.6, y + 8, U, {pose: 'crouch'}); sp('pets', x + 8.4, y + 8.4, U, {pose: 'crouch'}); sp('petsWork', x + 9, y + 1.4, D, {pose: 'work'}); plant(x + 10, y + 8); room(x, y, 11, 9, {open: [9, 20]}); }
+function barber(x, y) {
+  base(x, y, 11, 9, '#dfe6e6', '#33586b', ['v2', 'v6']); tiles(x, y, 11, 9, '#eceae2', '#3a4a50', 1); C.seams(x, y);
+  for (let i = 0; i < 3; i++) { const a = x + 1.6 + i * 2.6; box(a - .6, y + .04, .7, 1.4, .06, 1.3, '#b4cbd1', 0); box(a - .7, y + .1, .62, 1.6, .5, .08, NUT, .01); cyl(a + .1, y + 1.7, 0, .3, .1, .3, STEEL, 14); box(a - .25, y + 1.4, .3, .7, .65, .2, '#a4343a', .06); box(a - .25, y + 1.95, .45, .7, .16, .7, '#a4343a', .06); seat('barber', a + .1, y + 1.72, U, a + .1, y + 2.7, {pose: 'sit'}); }
+  sp('barberWork', x + 2.6, y + 2.2, L, {pose: 'work'}); sofa(x, y + 5.4, '#33586b'); for (const v of [5.9, 6.8]) seat('barber', x + .62, y + v, R, x + 1.6, y + v, {pose: 'phone'}); table(x + 2, y + 6, NUT); counter(x + 7, y + 5.6, 3, '#33586b'); cyl(x + 10.3, y + 2, .4, .14, .14, 1.3, WHITE, 12); for (let i = 0; i < 4; i++) cyl(x + 10.3, y + 2, .5 + i * .3, .15, .15, .12, i % 2 ? '#c9473a' : '#3f7fa0', 12); plant(x + 10, y + 8); room(x, y, 11, 9, {open: [9, 20]}); }
+function clay(x, y) {
+  base(x, y, 11, 9, '#e6d2b4', '#8a4a34', ['v2', 'v5']); planks(x, y, 11, 9, '#a9835a'); C.seams(x, y); oven(x + 8.4, y); const S = ['#a9603f', '#c98062', '#d8c49a', '#5f8a8b', '#e8e2d2'];
+  for (let i = 0; i < 6; i++) { box(x + .6 + i * 1.2, y + .04, 0, 1.15, .45, 1.8, NUT, .01); for (const z of [.4, .9, 1.4]) for (const u of [.3, .8]) cyl(x + .6 + i * 1.2 + u, y + .52, z, .1, .15, .28, S[(i + Math.round(z * 2)) % 5], 10); }
+  for (const [a, b] of [[2, 3.2], [5, 3.2], [2, 6.4], [5, 6.4]]) { cyl(x + a + .5, y + b + .4, 0, .42, .42, .5, '#8d8478', 16); cyl(x + a + .5, y + b + .4, .5, .34, .34, .06, STEEL, 16); cyl(x + a + .5, y + b + .4, .56, .16, .2, .3, CLAY, 12); chair(x + a, y + b + .8, 0, -1); seat('clay', x + a + .5, y + b + 1.3, U, x + a + .5, y + b + 2, {pose: 'type'}); }
+  counter(x + 8, y + 5, 2, '#8a4a34'); sp('clayWork', x + 8.6, y + 2.2, L, {pose: 'work'}); sp('clayWork', x + 9, y + 4.4, D); plant(x + 10, y + 8); room(x, y, 11, 9, {open: [10, 20]}); }
+const NEWROOM = {sweets: [sweets, 'Кондитерська', 'Дім із кондитерською'], pets: [pets, 'Зоокрамниця', 'Дім із зоокрамницею'], barber: [barber, 'Перукарня', 'Дім із перукарнею'], clay: [clay, 'Гончарня', 'Дім із гончарнею']};
+/* Поверхи нового дому: крамниця внизу, над нею дві квартири */
+export function raise(h, door, shopDoor, k, n) {
+  const [f, name, title] = NEWROOM[k], {x, y} = h, L_ = [[() => f(x, y), name, shopDoor], [() => home(x, y, 'b' + n + 'a', n + 1), 'Квартира', door], [() => home(x, y, 'b' + n + 'b', n + 3), 'Квартира', door]]; Object.assign(h, {title, door, names: [null, ...L_.map(q => q[1]), 'Дах']});
+  L_.forEach(([g, , d], j) => { const r0 = K.rooms.length, lv = deck(x, y, h.w, h.d, j * FH, g); Object.assign(K.levels[lv], {b: h.i, k: j + 1}); K.rooms.length = r0; for (const o of K.levels[lv].show) o.visible = false; LINKS.push({d, x: x + (j ? 3.6 : 1.4), y: y + 8.3, lv, k: j + 1, b: h.i, quick: !j}); }); }
+
 /* ---------- Хто на якому поверсі ---------- */
 export function fill() {
   const at = (x, y) => K.houses.find(h => Math.abs(h.x - x) < 1.1 && Math.abs(h.y - y) < 1.1), offs = (a, x, y, w, h) => a.map(v => [() => officeIn(x, y, w, h, v), 'Офіси']);

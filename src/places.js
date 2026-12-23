@@ -19,6 +19,8 @@ export function homeSpots(h) { const {x, y, lv} = h, q = {lv}; return {
   tv: [seat(x + .62, y + 6.5, R, x + 1.6, y + 6.5, {...q, pose: 'watch'}), seat(x + .62, y + 7.45, R, x + 1.6, y + 7.4, {...q, pose: 'watch'})], home: [sp(x + 7.5, y + 1.25, U, {...q, pose: 'phone'}), sp(x + 9, y + 6.3, U, {...q, pose: 'work'}), sp(x + 4, y + 7.2, D, {...q, pose: 'stretch'})] }; }
 
 export const PL = {}; // усі місця за справами
+/* Новий дім: двері, ліфти й місця всередині */
+export function more(ids, list) { for (const id of ids) PL['d_' + id] = [{...doors[id], lv: 0, inside: 1, many: 1, id}]; for (const h of list) { const a = {x: doors[h.d].x, y: doors[h.d].y, lv: 0}, b = {x: h.x, y: h.y, lv: h.lv}, o = {kind: 'lift', d: h.d, h: h.b, k: h.k, quick: h.quick}; links.push({...o, a, b}, {...o, a: b, b: a}); } for (const k in SP) PL[k] ||= SP[k]; }
 export function init(winter) {
   const door = (id, o = {}) => ({...doors[id], x: doors[id].x, y: doors[id].y, lv: 0, f: doors[id].f, inside: 1, many: 1, id, ...o});
   for (const id in doors) PL['d_' + id] = [door(id)];

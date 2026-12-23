@@ -49,14 +49,14 @@ class Batch { // збирає дрібні форми в одну сітку з 
     this.g = []; this.glass = []; return o; }
 }
 /* Розріз будинків: усе вище за вибраний поверх зникає в шейдері, і всередину видно */
-export const CUT = {rect: {value: Array.from({length: 10}, () => new THREE.Vector4(0, 0, 0, 0))}, top: {value: new Float32Array(10).fill(1e3)}};
+export const CUT = {rect: {value: Array.from({length: 14}, () => new THREE.Vector4(0, 0, 0, 0))}, top: {value: new Float32Array(14).fill(1e3)}};
 const cuttable = m => { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev?.call(m, s, r); s.uniforms.uCr = CUT.rect; s.uniforms.uCt = CUT.top; s.vertexShader = 'varying vec3 vCw;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
   vec4 cq = vec4(transformed, 1.);
   #ifdef USE_INSTANCING
   cq = instanceMatrix * cq;
   #endif
-  vCw = (modelMatrix * cq).xyz;`); s.fragmentShader = 'varying vec3 vCw; uniform vec4 uCr[10]; uniform float uCt[10];\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  for (int i = 0; i < 10; i++) if (vCw.y > uCt[i] && vCw.x > uCr[i].x && vCw.z > uCr[i].y && vCw.x < uCr[i].z && vCw.z < uCr[i].w) discard;`); }; return m; };
+  vCw = (modelMatrix * cq).xyz;`); s.fragmentShader = 'varying vec3 vCw; uniform vec4 uCr[14]; uniform float uCt[14];\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  for (int i = 0; i < 14; i++) if (vCw.y > uCt[i] && vCw.x > uCr[i].x && vCw.z > uCr[i].y && vCw.x < uCr[i].z && vCw.z < uCr[i].w) discard;`); }; return m; };
 const L_ = (c, e = '#000') => new THREE.MeshLambertMaterial({color: c, emissive: e, emissiveIntensity: 0}); export const MATS = {on: L_('#9fc3cb', '#ffa84e'), on2: L_('#86adb8', '#ffc574'), off: L_('#7ea4b0', '#31466b'), sky: L_('#b9d8dc', '#3b557c'), deep: L_('#5d8593', '#263a5c'), shop: L_('#b9d2d0', '#ffc67c'), head: new THREE.MeshBasicMaterial({color: '#fff'}), tail: new THREE.MeshBasicMaterial({color: '#b8352b'}), red: new THREE.MeshBasicMaterial({color: '#e0483a'}), green: new THREE.MeshBasicMaterial({color: '#58c472'}), red0: L_('#8a2f28')};
 export const WAKE = Array.from({length: 9}, (_, i) => [5.6 + i * .33, [21.6, 22.3, 22.8, 23.2, 23.7, 24.3, 25.2, 27, 30][i]]); WAKE.forEach((_, i) => MATS['w' + i] = L_(i % 3 ? '#9fc3cb' : '#86adb8', i % 3 ? '#ffa84e' : '#ffc574')); // вікна, що гаснуть кожне у свій час
 let B = new Batch();

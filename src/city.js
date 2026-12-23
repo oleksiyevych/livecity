@@ -195,7 +195,7 @@ function park(x, y, w, h) { // парк з озерцем, майданчика�
   for (const [a, b] of [[40, 63], [50.2, 65.2], [40.2, 75.4], [36, 79]]) bench(a, b); for (const [a, b] of [[36.6, 64.2], [51.4, 67.2], [41.6, 78.4], [35.6, 83], [53.6, 78.6]]) small(a, b);
   for (const [k, a, b, s] of [...(win_ ? [] : [['maple', 38.2, 84, 1.3], ['maple', 56.2, 86, 1.3], ['oak', 56, 80, 1.3]]), ['oak', 42, 60.6, 1.5], ['linden', 46.6, 60.8, 1.4], ['cherry', 37.2, 61, 1.3], ['birch', 30.8, 62.2, 1.4], ['maple', 30.6, 65.4, 1.4], ['pine', 54.4, 64.4, 1.4], ['cherry', 41.2, 68.6, 1.2], ['birch', 52.8, 70.4, 1.3], ['pine', 31, 76, 1.5], ['oak', 36.6, 87, 1.5], ['linden', 30.6, 81, 1.5], ['pine', 31, 86.4, 1.4], ['cherry', 53.8, 82, .0001], ['shrub', 43, 63, 1.3], ['shrub', 49, 61.8, 1.4], ['shrub', 36, 74.6, 1.3], ['shrub', 52, 76, 1.2], ['shrub', 41, 65.4, 1.1], ['linden', 56, 71, 1.35], ]) tree(k, a, b, s); easel(44.2, 65.8, ['#d9a686', '#c9764f', '#5f8a8b', '#33484f']); flowerbed(48, 66.2, 2, 1, ['#c96f7c', '#e8dccb', '#8d6b93']); flowerbed(35, 65, 2, 1, ['#d8a640', '#e8dccb', '#c05f45']); }
 
-export const LOTS = [[70, 101], [86, 101]]; // вільні ділянки під новий дім
+export const LOTS = [[70, 101], [86, 101], [-9, 76], [19, 101]]; // вільні ділянки під новий дім
 function plan() {
   roads(); mall();
   // площа перед ТЦ
@@ -225,7 +225,7 @@ function plan() {
   { const x = -6, y = 33.4; block_(x, y, 11, 9, 2, {c: '#d8cdb8', bal: '#a4493a'}); front('y', x, y + 9, 11, '#33474d', {name: 'РАМЕН', bg: '#a4343a', awn: '#a4343a'}); front('x', y, x + 11, 9, '#33474d', {name: 'ШКОЛА МОВ', bg: '#33586b', icon: I.book}); deck(x, y, 11, 9, 2 * FH, () => flat(x, y, 4)); door('ramen', 'y', x + 5, y + 9, '#a4343a'); door('school', 'x', y + 1.4, x + 11, '#33586b'); door('west', 'x', y + 7.2, x + 11, '#a4493a'); }
   { const x = -6, y = 19; block_(x, y, 11, 11, 5, {c: '#5b7a80', band: '#dfe3dc', glass: 1}); roofBits(x, y, 11, 11, 5 * FH); door('glass', 'x', y + 4.8, x + 11, '#26373d'); }
   { const x = -7, y = 60; block_(x, y, 11, 9, 3, {c: '#c9b58c', bal: '#5f7a55'}); roofBits(x, y, 11, 9, 3 * FH); door('south', 'x', y + 4.8, x + 11, '#5f7a55'); } lawn(-14, 74, 20, 14, 1);
-  { lawn(16, 98.6, 40, 22, 1); const x = 41, y = 99.6; cottage(x, y, 'z2', FLAT[2]); for (const [k, a, b] of [['oak', 37, 101], ['linden', 32, 100], ['cherry', 39.3, 106], ['maple', 28, 103], ['pine', 24, 100], ['birch', 54.6, 101], ['oak', 34, 106]]) tree(k, a, b, 1.4); }
+  { lawn(16, 98.6, 40, 22, 1); const x = 41, y = 99.6; cottage(x, y, 'z2', FLAT[2]); for (const [k, a, b] of [['oak', 37, 101], ['linden', 32, 100], ['cherry', 39.3, 106], ['birch', 54.6, 101], ['oak', 34, 106]]) tree(k, a, b, 1.4); }
   lawn(111.4, 18, 10, 26, 1); lawn(111.4, 59, 10, 30, 1); lawn(68, 98, 34, 22, 1); for (const [x, y] of LOTS) { const T = T_(); T.save(); T.setLineDash([.6, .4]); T.strokeStyle = '#e6e3d8'; T.lineWidth = .1; T.strokeRect(x - .3, y - .3, 11.6, 9.6); T.restore(); } for (let i = 0; i < 40; i++) { const [a, b] = one([[rr(112, 121), rr(60, 88)], [rr(69, 100), rr(99, 118)], [rr(112, 121), rr(20, 43)], [rr(-13, 5), rr(76, 87)]]); if (LOTS.some(([x, y]) => a > x - 1.5 && a < x + 13 && b > y - 1.5 && b < y + 12)) continue; tree(one(['oak', 'linden', 'pine', 'maple']), a, b, rr(1.1, 1.5)); }
   for (let x = 18; x < 103; x += 5.6) if (Math.abs(x - 62) > 6 && Math.abs(x - 11) > 5) { grate(x, 8.9, one(['linden', 'birch', 'maple', 'linden']), 1.3); if (x > 54) grate(x + 1.5, 17.3, one(['linden', 'cherry']), 1.25); } for (const x of [47, 71, 79]) bench(x, 7.4);
   lawn(101, 20, 2.2, 23, .6); for (const y of [23, 29, 35, 41]) tree('birch', 102, y, 1.3); hedge(82.6, 31, 2, 12); for (const x of [-10, -4.4, 1.2]) grate(x, 44.4, 'linden', 1.3); for (const x of [-2, 3.6]) grate(x, 58.7, 'maple', 1.25); for (const y of [20, 27, 34, 40]) grate(6.9, y, 'linden', 1.2);
@@ -236,7 +236,7 @@ function plan() {
   bin(47, 57.9); bin(66.8, 60.4); bin(69.4, 45); for (const [a, b] of [[17, 17.4], [28, 17.4]]) hedge(a, b, 8, .9); hedge(67.8, 74, 15, .7); hedge(84.2, 73, 19.6, .8); for (let i = 0; i < 3; i++) bike(29.6, 71.6 + i * .8, .15, one(CLOTH));
 }
 
-export {shell, seams, door, FLAT as FLATS, CLOTH, food, gondola, office};
+export {shell, seams, door, front, block_, roofBits, FLAT as FLATS, CLOTH, food, gondola, office};
 function lot() { // машини на стоянці вздовж вулиці
   const P = ['#d9674a', '#4b5257', '#8fa9ac', '#2f3b45', '#e8e4d8', '#33586b']; [['hatch', 20.6], ['sedan', 26], ['suv', 31.4], ['hatch', 64.6], ['suv', 70], ['sedan', 80.8]].forEach(([k, y], i) => car(k, 64.9, y, 3, P[i], {off: 1})); }
 
