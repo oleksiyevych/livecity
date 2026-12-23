@@ -60,8 +60,8 @@ var (
 	queue         []func()
 	dir           = filepath.Join(os.Getenv("LocalAppData"), "LiveCity")
 	conf          struct{ Monitor string }
-	mouseOn       atomic.Bool // сторінка дозволяє керувати містом із робочого столу
-	onDesk        atomic.Bool // місто лежить на столі й не закрите
+	mouseOn       atomic.Int32 // 0 миша не для міста, 1 чекає першого кліку, 2 містом керують
+	onDesk        atomic.Bool  // місто лежить на столі й не закрите
 	area          atomic.Value
 	quitting      bool
 	embedded      bool
@@ -280,6 +280,7 @@ var (
 	mqMu     sync.Mutex
 	hookID   uintptr
 	held     bool
+	heldR    bool
 	iconSeen bool
 	desk     uintptr // список значків під курсором
 	seen     = map[string]bool{}
@@ -346,15 +347,20 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 			Time  uint32
 			Extra uintptr
 		})(unsafe.Pointer(lp))
+		full := mouseOn.Load() == 2
 		switch wp {
 		case 0x200:
-			push("move", i.P, 0)
+			if full || held {
+				push("move", i.P, 0)
+			}
 		case 0x201:
 			if hot := overDesk(i.P); hot && ask(desk, 0x103D) != -1 {
 				if !iconSeen {
 					iconSeen = true
 					logf("клік по значку лишаю столу")
 				}
+			} else if hot && !full { // перший клік лише вмикає керування, стіл його теж отримує
+				push("down", i.P, 0)
 			} else if hot { // LVM_GETHOTITEM: під курсором немає значка
 				held = true
 				push("move", i.P, 0)
@@ -371,8 +377,19 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 					return 1
 				}
 			}
+		case 0x204: // поки містом керують, меню Windows не вискакує; над значком усе як завжди
+			if full && overDesk(i.P) && ask(desk, 0x103D) == -1 {
+				heldR = true
+				return 1
+			}
+		case 0x205:
+			if heldR {
+				heldR = false
+				push("right", i.P, 0)
+				return 1
+			}
 		case 0x20A:
-			if overDesk(i.P) {
+			if full && overDesk(i.P) {
 				push("wheel", i.P, int32(int16(i.Data>>16)))
 				return 1
 			}
@@ -399,13 +416,13 @@ func mouseThread() {
 		}
 		var p point
 		call("GetCursorPos", uintptr(unsafe.Pointer(&p)))
-		on := held || onDesk.Load() && mouseOn.Load() && overDesk(p)
+		on := held || heldR || onDesk.Load() && mouseOn.Load() > 0 && overDesk(p)
 		if on && hookID == 0 {
 			hookID = call("SetWindowsHookExW", 14, hookProc, inst, 0)
 			push("move", p, 0)
 		} else if !on && hookID != 0 {
 			call("UnhookWindowsHookEx", hookID)
-			hookID = 0
+			hookID, heldR = 0, false
 			push("leave", p, 0)
 		}
 		if held && call("GetAsyncKeyState", 1)&0x8000 == 0 && hookID != 0 && !onDesk.Load() {
@@ -689,7 +706,7 @@ func get(u string, v any) error {
 	return json.Unmarshal(b, v)
 }
 func weather(zone string) any {
-	lat, lon := 0.0, 0.0
+	lat, lon, place := 0.0, 0.0, ""
 	switch zone {
 	case "Europe/Kiev", "Europe/Kyiv":
 		lat, lon = 50.45, 30.52
@@ -698,12 +715,15 @@ func weather(zone string) any {
 	default:
 		p := strings.Split(zone, "/")
 		var g struct {
-			Results []struct{ Latitude, Longitude float64 }
+			Results []struct {
+				Latitude, Longitude float64
+				Name                string
+			}
 		}
-		if get("https://geocoding-api.open-meteo.com/v1/search?count=1&name="+url.QueryEscape(strings.ReplaceAll(p[len(p)-1], "_", " ")), &g) != nil || len(g.Results) == 0 {
+		if get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=uk&name="+url.QueryEscape(strings.ReplaceAll(p[len(p)-1], "_", " ")), &g) != nil || len(g.Results) == 0 {
 			return nil
 		}
-		lat, lon = g.Results[0].Latitude, g.Results[0].Longitude
+		lat, lon, place = g.Results[0].Latitude, g.Results[0].Longitude, g.Results[0].Name
 	}
 	var w struct {
 		Current struct {
@@ -728,11 +748,11 @@ func weather(zone string) any {
 	if c >= 71 && c <= 77 || c == 85 || c == 86 || w.Current.Temperature < .5 {
 		kind = "snow"
 	}
-	return map[string]any{"wet": wet, "kind": kind, "cloud": w.Current.Cloud / 100, "temp": w.Current.Temperature}
+	return map[string]any{"wet": wet, "kind": kind, "cloud": w.Current.Cloud / 100, "temp": w.Current.Temperature, "place": place}
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */
-const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));window.cityHost={_:(k,v)=>k==='weather'?(q[v.id]&&q[v.id](v.v)):cb[k]&&cb[k](v),weather:()=>new Promise(r=>{q[++id]=r;s({k:'weather',id,v:Intl.DateTimeFormat().resolvedOptions().timeZone})}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,mouse:on=>s({k:'mouse',v:on?'1':''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir)=>ask('files',JSON.stringify({op,dir})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
 
 func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 	var m struct {
@@ -749,7 +769,11 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 		inset()
 		send("mode", mode)
 	case "mouse":
-		mouseOn.Store(m.V != "")
+		n := int32(0)
+		if m.V != "" {
+			n = int32(m.V[0] - '0')
+		}
+		mouseOn.Store(n)
 	case "type":
 		ui(func() { typeAt(m.T) })
 	case "untype":
@@ -766,6 +790,10 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 		logf("сторінка: %s", m.V)
 	case "beat":
 		beat(m.V)
+	case "ask", "ai", "files":
+		rpc(m.K, m.ID, m.V)
+	case "login":
+		loginClaude()
 	case "weather":
 		go func() { v := weather(m.V); ui(func() { send("weather", map[string]any{"id": m.ID, "v": v}) }) }()
 	}

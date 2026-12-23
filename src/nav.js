@@ -50,6 +50,6 @@ export function route(a, b, seed = 0) {
   const out = []; let at = [a.x, a.y], lv = a.lv; const go = (to, l) => { const p = leg(l, at, to, seed); if (!p) return false; for (const q of p) out.push({x: q[0], y: q[1], lv: l}); at = p[p.length - 1]; return true; };
   const hop = (from, to) => { const l = links.filter(l => l.a.lv === from && l.b.lv === to && (!from || same(from, l.a.x, l.a.y, at[0], at[1])) && (!to || to !== b.lv || same(to, l.b.x, l.b.y, ...(b.via ? b.via[0] : [b.x, b.y])))).map(l => [Math.hypot(l.a.x - at[0], l.a.y - at[1]) + (to === b.lv && to ? Math.hypot(l.b.x - b.x, l.b.y - b.y) * 3 : 0), l]).sort((p, q) => p[0] - q[0]);
     for (const [, L] of l) if (go([L.a.x, L.a.y], from)) { out.push({x: L.a.x, y: L.a.y, lv: from}, {link: L, x: L.b.x, y: L.b.y, lv: to}); at = [L.b.x, L.b.y]; return true; } return false; };
-  if (lv !== b.lv) { if (lv && !hop(lv, 0)) return null; if (b.lv && !hop(0, b.lv)) return null; lv = b.lv; }
+  if (lv !== b.lv || lv && !same(lv, at[0], at[1], ...(b.via ? b.via[0] : [b.x, b.y]))) { if (lv && !hop(lv, 0)) return null; if (b.lv && !hop(0, b.lv)) return null; lv = b.lv; }
   if (!go(b.via ? b.via[0] : [b.x, b.y], lv)) return null; for (const v of b.via || []) out.push({x: v[0], y: v[1], lv, soft: 1}); out.push({x: b.x, y: b.y, lv, soft: 1}); return out;
 }

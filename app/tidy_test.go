@@ -1,0 +1,55 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func names(d string) map[string]string {
+	m := map[string]string{}
+	filepath.Walk(d, func(p string, i os.FileInfo, e error) error {
+		if i.Mode().IsRegular() {
+			b, _ := os.ReadFile(p)
+			r, _ := filepath.Rel(d, p)
+			m[filepath.ToSlash(r)] = string(b)
+		}
+		return nil
+	})
+	return m
+}
+func TestTidy(t *testing.T) {
+	d, j := t.TempDir(), filepath.Join(t.TempDir(), "j.json")
+	w := func(n, s string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(d, n)), 0o755)
+		os.WriteFile(filepath.Join(d, n), []byte(s), 0o644)
+	}
+	for n, s := range map[string]string{"а.PNG": "1", "б.jpg": "2", "лого.ai": "3", "x.pdf": "4", "Гра.lnk": "5", "LiveCity.exe": "6", "Setup App.exe": "7", "без": "8", "Картинки/а.PNG": "старий", "Тека/z.png": "9", "~$x.docx": "10", "hid.zip": "11"} {
+		w(n, s)
+	}
+	before := names(d)
+	p, e := makePlan(d, func(s string) bool { return filepath.Base(s) == "hid.zip" })
+	if e != nil || p.Total != 5 || !p.Links {
+		t.Fatal(e, p)
+	}
+	w("новий.png", "z") // з'явився після плану: не чіпати
+	n, bad := applyPlan(p, j)
+	a := names(d)
+	if n != 5 || len(bad) > 0 || a["Картинки/а.PNG"] != "старий" || a["Картинки/а (2).PNG"] != "1" || a["Гра.lnk"] != "5" || a["LiveCity.exe"] != "6" || a["новий.png"] != "z" || a["Тека/z.png"] != "9" {
+		t.Fatal(n, bad, a)
+	}
+	n, bad = undoPlan(j)
+	a = names(d)
+	delete(a, "новий.png")
+	if n != 5 || len(bad) > 0 || len(a) != len(before) {
+		t.Fatal(n, bad, a)
+	}
+	for k, v := range before {
+		if a[k] != v {
+			t.Fatal(k, a[k], v)
+		}
+	}
+	if _, e := os.Stat(filepath.Join(d, "Макети")); e == nil {
+		t.Fatal("порожня тека лишилася")
+	}
+}

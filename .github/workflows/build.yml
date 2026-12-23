@@ -17,6 +17,7 @@ jobs:
         run: |
           v=$(cat version.txt); echo "version=$v" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo fresh=false; else echo fresh=true; fi >> "$GITHUB_OUTPUT"
+      - run: cd app && GOFLAGS=-mod=mod go test tidy.go tidy_test.go
       - run: VERSION=0.0.1 bash tools/build_app.sh && mkdir -p out && mv app/LiveCity.exe out/LiveCityOld.exe
       - run: VERSION=$(cat version.txt) bash tools/build_app.sh && mv app/LiveCity.exe out/
       - uses: actions/upload-artifact@v4

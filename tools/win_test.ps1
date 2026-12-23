@@ -9,15 +9,17 @@ function Alive($sec, $text) { for ($i = 0; $i -lt $sec; $i++) { if ((Test-Path $
 # Мишка й клавіатура по робочому столу: житель у списку внизу → поле → текст
 Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); }'
 function Click($x, $y) { [M]::SetCursorPos($x - 4, $y) | Out-Null; Start-Sleep -Milliseconds 500; [M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 700; [M]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 3 }
-function Desk { Get-Process | Where-Object { $_.MainWindowTitle -like 'System Prop*' } | Stop-Process -Force -ErrorAction SilentlyContinue; [Windows.Forms.SendKeys]::SendWait('{ESC}'); (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; Click 36 36; Click 250 575; [M]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero); Start-Sleep 2; Click 224 671; Shot 'card' | Out-Null; Click 760 237; [Windows.Forms.SendKeys]::SendWait('Hello{!}'); Start-Sleep 2; Shot 'typed' | Out-Null; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 4
-  foreach ($q in 'мишка на столі: down', 'мишка на столі: wheel', 'у фокусі true') { if (-not (Select-String -Path $log -SimpleMatch $q -Quiet -Encoding UTF8)) { $script:bad += "стіл: немає «$q»" } } }
+function Desk { Get-Process | Where-Object { $_.MainWindowTitle -like 'System Prop*' } | Stop-Process -Force -ErrorAction SilentlyContinue; [Windows.Forms.SendKeys]::SendWait('{ESC}'); (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; Click 36 36; Click 250 575; [M]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero); Start-Sleep 2; Click 224 671; Shot 'card' | Out-Null; Click 760 262; [Windows.Forms.SendKeys]::SendWait('Hello{!}'); Start-Sleep 2; Shot 'typed' | Out-Null; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 4
+  # завдання з файлами: лише план, нічого не розкладати
+  Click 580 34; Click 850 130; Set-Clipboard 'посортуй файли на столі'; [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 2; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 25; Shot 'task' | Out-Null; [M]::SetCursorPos(400, 420) | Out-Null; Start-Sleep 1; [M]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); [M]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 2; Shot 'right' | Out-Null
+  foreach ($q in 'мишка на столі: down', 'мишка на столі: wheel', 'мишка на столі: right', 'файли: у плані 2', 'у фокусі true') { if (-not (Select-String -Path $log -SimpleMatch $q -Quiet -Encoding UTF8)) { $script:bad += "стіл: немає «$q»" } } }
 function Stop-City { Get-Process | Where-Object { $_.Path -and $_.Name -like 'LiveCity*' } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
 $bad = @()
 if ($Update) { Remove-Item Env:LIVECITY_NOUPDATE -ErrorAction SilentlyContinue; Start-Process $Exe '--wall'; if (-not (Alive 240 "місто малюється, версія $Want")) { $bad += "не оновилася до $Want" }; Get-Content $log -Encoding UTF8 }
 else {
   $env:LIVECITY_NOUPDATE = '1'
   foreach ($m in 'full', 'wall') {
-    Remove-Item $log -ErrorAction SilentlyContinue; if ($m -eq 'wall') { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; Shot 'desk' | Out-Null; Start-Process $Exe '--wall' } else { Start-Process $Exe }
+    Remove-Item $log -ErrorAction SilentlyContinue; if ($m -eq 'wall') { $d = [Environment]::GetFolderPath('Desktop'); Get-ChildItem $d -File | Where-Object Extension -ne '.lnk' | Remove-Item -Force; 'a' | Set-Content "$d\test.png"; 'b' | Set-Content "$d\test.zip"; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2; Shot 'desk' | Out-Null; Start-Process $Exe '--wall' } else { Start-Process $Exe }
     if (-not (Alive 180 'місто малюється')) { $bad += "$m`: немає кадрів" }; Start-Sleep 45; if ($m -eq 'wall') { Desk }; if ((Shot $m) -lt 150) { $bad += "$m`: на екрані порожньо" }; "--- $m"; Get-Content $log -Encoding UTF8; Stop-City
   }
 }

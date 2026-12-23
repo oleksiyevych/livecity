@@ -1,0 +1,146 @@
+package main
+
+// Лад у теці: план, розкладання й повернення назад. Нічого не видаляє й не переписує.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type moved struct{ From, To string }
+type group struct {
+	Name  string   `json:"name"`
+	N     int      `json:"n"`
+	Files []string `json:"files"` // кілька назв для прикладу
+}
+type tidyPlan struct {
+	Total  int     `json:"total"`
+	Groups []group `json:"groups"`
+	Links  bool    `json:"links"` // є макети й картинки разом: посилання в макетах можуть збитися
+	moves  []moved
+}
+
+var kinds = []struct{ name, ext string }{
+	{"Картинки", "png jpg jpeg webp gif bmp svg heic tif tiff avif"},
+	{"Макети", "psd psb ai eps indd idml fig sketch xd aep prproj afdesign afphoto"},
+	{"Документи", "pdf doc docx odt rtf txt md xls xlsx csv ppt pptx pages epub"},
+	{"Відео", "mp4 mov mkv avi webm m4v"},
+	{"Музика", "mp3 wav flac ogg m4a aac"},
+	{"Архіви", "zip rar 7z tar gz"},
+	{"Шрифти", "ttf otf woff woff2"},
+	{"Встановлювачі", "msi"},
+}
+
+func kindOf(file string) string {
+	e := strings.TrimPrefix(strings.ToLower(filepath.Ext(file)), ".")
+	if e == "" {
+		return ""
+	}
+	if n := strings.ToLower(file); e == "exe" && (strings.Contains(n, "setup") || strings.Contains(n, "install")) {
+		return "Встановлювачі"
+	}
+	for _, k := range kinds {
+		if strings.Contains(" "+k.ext+" ", " "+e+" ") {
+			return k.name
+		}
+	}
+	return ""
+}
+
+// skip каже, що файл чіпати не можна: схований, системний, хмарна заглушка
+func makePlan(root string, skip func(string) bool) (*tidyPlan, error) {
+	l, e := os.ReadDir(root)
+	if e != nil {
+		return nil, e
+	}
+	p, at := &tidyPlan{Groups: []group{}}, map[string]*group{}
+	for _, f := range l {
+		path := filepath.Join(root, f.Name())
+		k := kindOf(f.Name())
+		if !f.Type().IsRegular() || strings.HasPrefix(f.Name(), ".") || strings.HasPrefix(f.Name(), "~$") || k == "" || skip != nil && skip(path) {
+			continue
+		}
+		if at[k] == nil {
+			at[k] = &group{Name: k}
+		}
+		g := at[k]
+		g.N++
+		if len(g.Files) < 3 {
+			g.Files = append(g.Files, f.Name())
+		}
+		p.Total++
+		p.moves = append(p.moves, moved{path, filepath.Join(root, k, f.Name())})
+	}
+	for _, k := range kinds {
+		if g := at[k.name]; g != nil {
+			p.Groups = append(p.Groups, *g)
+		}
+	}
+	p.Links = at["Макети"] != nil && at["Картинки"] != nil
+	return p, nil
+}
+func freeName(to string) string { // не переписувати однойменний файл
+	ext := filepath.Ext(to)
+	for i, q := 2, to; ; i++ {
+		if _, e := os.Lstat(q); os.IsNotExist(e) {
+			return q
+		}
+		q = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(to, ext), i, ext)
+	}
+}
+
+// Кожен крок одразу записано в журнал, тож повернути можна й після збою
+func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
+	var l []moved
+	for _, m := range p.moves {
+		if _, e := os.Lstat(m.From); e != nil {
+			continue
+		}
+		os.MkdirAll(filepath.Dir(m.To), 0o755)
+		m.To = freeName(m.To)
+		b, _ := json.Marshal(append(l, m))
+		if os.WriteFile(journal, b, 0o644) != nil {
+			failed = append(failed, filepath.Base(m.From))
+			break
+		}
+		if os.Rename(m.From, m.To) != nil {
+			failed = append(failed, filepath.Base(m.From))
+			continue
+		}
+		l = append(l, m)
+	}
+	b, _ := json.Marshal(l)
+	os.WriteFile(journal, b, 0o644)
+	return len(l), failed
+}
+func undoPlan(journal string) (done int, failed []string) {
+	b, e := os.ReadFile(journal)
+	if e != nil {
+		return 0, nil
+	}
+	var l, rest []moved
+	json.Unmarshal(b, &l)
+	for i := len(l) - 1; i >= 0; i-- {
+		m := l[i]
+		if _, e := os.Lstat(m.To); e != nil { // файл уже кудись переклали самі
+			continue
+		}
+		if os.Rename(m.To, freeName(m.From)) != nil {
+			failed = append(failed, filepath.Base(m.To))
+			rest = append(rest, m)
+			continue
+		}
+		done++
+		os.Remove(filepath.Dir(m.To)) // лише порожню теку
+	}
+	if len(rest) > 0 {
+		b, _ = json.Marshal(rest)
+		os.WriteFile(journal, b, 0o644)
+	} else {
+		os.Remove(journal)
+	}
+	return
+}

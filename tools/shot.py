@@ -1,6 +1,6 @@
 # Перевірка гри: from shot import run; run(f) відкриває сторінку, спиняє цикл і дає pg; T.frame(час, dt) малює один кадр
 from stand import *
-def run(f,w=1600,h=900,ls=None,url='http://127.0.0.1:8126/index.html',touch=False):
+def run(f,w=1600,h=900,ls=None,url='http://127.0.0.1:8126/index.html?fast',touch=False):
     with sync_playwright() as pw:
         b=pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
         pg=b.new_page(viewport={'width':w,'height':h},has_touch=touch);pg.set_default_timeout(120000)
