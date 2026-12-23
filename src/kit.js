@@ -254,7 +254,7 @@ export function aim() {
   put_(camera); post.uniforms.thr.value = clamp(texel * 17, .3, 1.3);
 }
 const V = new THREE.Vector3(); export const screen = (x, h, y) => { V.set(x, h, y).project(camera); return [(V.x + 1) / 2 * VW, (1 - V.y) / 2 * VH]; };
-export const toward = (x, z, y) => DIR.x * x + DIR.y * z + DIR.z * y; // що більше, то ближче до глядача
+export const eye = () => DIR; export const toward = (x, z, y) => DIR.x * x + DIR.y * z + DIR.z * y; // що більше, то ближче до глядача
 export const unit = () => VW / (span / view.z), scale = () => BW / VW;
 /* Зсув на екрані (праворуч, угору) в одиницях міста → зсув на землі */
 export const slide = (r, u) => { const s = u / Math.sin(view.t), n = Math.hypot(DIR.x, DIR.z) || 1; return [RIGHT.x * r - DIR.x / n * s, RIGHT.z * r - DIR.z / n * s]; };

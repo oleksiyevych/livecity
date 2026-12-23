@@ -12,7 +12,7 @@ export const on = {}; export let last = 0; const by = id => S.folk.find(p => p.i
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /* ---------- Спільне ---------- */
-const soft = p => !p.manual && !p.task && !p.puppet && !p.hidden && !p.tr && p.lv === 0 && !/sleep|work|leave|look|chase/.test(p.act || '') && !p.goal?.spin && p.ride !== 'skate';
+const soft = p => !p.tot && !p.manual && !p.task && !p.puppet && !p.hidden && !p.tr && p.lv === 0 && !/sleep|work|leave|look|chase/.test(p.act || '') && !p.goal?.spin && p.ride !== 'skate';
 export function crowd(x, y, n, r = 5, pose = 'look', dur = .5, line = ['Що там?', 'Ого!', 'Дивіться!']) { const l = S.folk.filter(p => soft(p) && dist(p, {x, y}) < 34).sort((a, b) => dist(a, {x, y}) - dist(b, {x, y})).slice(0, n); l.forEach((p, i) => { const a = i / l.length * TAU + rnd(0, .6), R = r + rnd(0, 2.2), q = sp(x + Math.cos(a) * R, y + Math.sin(a) * R * .8, null, {many: 1}), c = N.nearest(0, q.x, q.y, 8); if (c < 0) return; const G = N.grids[0]; q.x = G.x + (c % G.w + .5) * N.Q; q.y = G.y + ((c / G.w | 0) + .5) * N.Q; if (N.cls(0, q.x, q.y) === 2) return; q.f = [x - q.x, y - q.y]; start(p, 'look', {steps: [{s: q, dur: dur * rnd(.8, 1.3), pose, run: pose === 'look' && yes(.25)}]}); if (yes(.6)) say(p, one(line)); }); return l; }
 const actor = (o, x, y) => { const p = born({id: 'x' + Math.random(), staff: 1, extra: 1, like: {}, ask: [], legs: '#2b3038', hair: '#3b2a20', trait: 'на службі', up: 7, ...o}, x, y, 0); p.puppet = () => {}; return p; };
 const goTo = (p, s, then, run) => { p.run = run; p.rush = 1; p.pose = ''; walkTo(p, {lv: 0, ...s}); p.puppet = (q, dt) => { if (q.path.length || q.tr) move(q, dt); else { q.moving = false; q.puppet = () => {}; q.run = 0; then?.(q); } }; };
@@ -59,20 +59,18 @@ export const EV = {
   cold: {n: 'Хтось застудився', w: .8, dur: 1, gap: 44, ok: () => S.winter && S.t > 7 && S.t < 20 && weak().length, start() { const p = one(weak()); sick(p, rnd(3, 7), `${p.n} ${f_(p, 'застудився', 'застудилася')}: ${p.need.rest < 45 ? 'замало спав, забагато працював'.replace(/спав|працював/g, m => f_(p, m, m.replace(/в$/, 'ла'))) : 'задовго гуляв без шапки'.replace('гуляв', f_(p, 'гуляв', 'гуляла'))}`); }}
 };
 const slippy = p => !p.guest && !p.extra && !p.me && !p.sick && soft(p) && p.moving && N.cls(0, p.x, p.y) === 1, weak = () => S.folk.filter(p => !p.guest && !p.extra && !p.me && !p.sick && !p.task && !p.puppet && !p.staff && p.homes && (p.need.rest < 45 || p.lv === 0 && !p.hidden && S.fall > .2) && p.act !== 'sleep');
-export function party(n = 24, dur = 1.4) { const l = S.folk.filter(p => !p.manual && !p.task && !p.puppet && !/sleep/.test(p.act) && !p.extra && p.job && !(p.act === 'work' && yes(.6))).sort(() => Math.random() - .5).slice(0, n); l.forEach((p, i) => { const s = PL.party[i % PL.party.length]; if (!s.by) start(p, 'party', {steps: [{s, dur: dur * rnd(.8, 1.2), pose: 'dance'}]}); }); }
+export function party(n = 24, dur = 1.4) { const l = S.folk.filter(p => !p.tot && !p.manual && !p.task && !p.puppet && !/sleep/.test(p.act) && !p.extra && p.job && !(p.act === 'work' && yes(.6))).sort(() => Math.random() - .5).slice(0, n); l.forEach((p, i) => { const s = PL.party[i % PL.party.length]; if (!s.by) start(p, 'party', {steps: [{s, dur: dur * rnd(.8, 1.2), pose: 'dance'}]}); }); }
 export function run(id) { const d = EV[id]; if (on[id] || !d || (d.ok && !d.ok())) return false; const e = on[id] = {id, t: S.real && d.real || d.dur, age: 0}; seen_[id] = Date.now(); d.start(e); last = S.tick; return true; }
 export const seen_ = {}; // коли що сталося востаннє: щоб пожежі не траплялися щогодини
 /* Те, що заплановано: про нього місто знає зранку */
 const WHEN = {concert: 'концерт біля ялинки в «Обрії»', salute: 'салют над парком', carol: 'колядники ходитимуть від дверей до дверей', sale: 'розпродаж у «Моді»'};
 export function plan(d = new Date()) { const m = d.getMonth() + 1, q = d.getDate(), w = d.getDay(), l = [], k = m * 100 + q; if (w === 5 || w === 6) l.push([19, 'concert']); if (w === 6) l.push([12, 'sale']); if (k === 1225 && w !== 5 && w !== 6) l.push([18, 'concert']); if ([1224, 1225, 1226, 101, 106].includes(k)) l.push([17, 'carol'], [19.5, 'carol']); if (k === 101) l.push([0, 'salute']); if ([1231, 824].includes(k)) l.push([22, 'salute']); return l; }
-const born_ = p => { let h = 7; for (const c of p.id) h = (h * 31 + c.charCodeAt(0)) % 365; return h; }, dayNo = d => Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 864e5);
 export {WHEN, friends, actor};
 export const done_ = {}; let planT = 4; const key_ = (d, s) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), s].join('-');
 function calendar() { const d = new Date(), k = s => key_(d, s); for (const q in done_) if (!q.startsWith(key_(d, ''))) delete done_[q]; S.hol = [1225, 101].includes((d.getMonth() + 1) * 100 + d.getDate()); const l = plan(d);
   if (S.t >= 8 && !done_[k('say')]) { done_[k('say')] = 1; for (const [h, id] of l) if (h > S.t) tell(`Сьогодні о ${h | 0}:${h % 1 ? '30' : '00'}: ${WHEN[id]}`); }
   for (const [h, id] of l) if (S.t >= h && S.t < h + .7 && !done_[k(id + h)] && run(id)) done_[k(id + h)] = 1;
-  const b = S.folk.find(p => !p.guest && !p.extra && !p.staff && !p.me && born_(p) === dayNo(d)); if (b && S.t > 9 && S.t < 21 && !done_[k('bday')]) { done_[k('bday')] = 1; tell(`Сьогодні день народження: ${b.n}! Увечері друзі йдуть вітати`, b); note(b, 'День народження!'); }
-  if (b && S.t > 17.5 && S.t < 21 && !done_[k('bparty')] && !b.task && !b.sick && start(b, 'foodcourt', {thought: 'Сьогодні пригощаю я!'})) { done_[k('bparty')] = 1; for (const q of friends(b, 6)) { start(q, 'foodcourt'); S.rel[pair(b, q)] = Math.min(100, (S.rel[pair(b, q)] ?? 20) + 8); say(q, 'З днем народження!'); } tell(`${b.n} пригощає друзів на фудкорті`, b); } }
+}
 let timer = 25; export const auto = {on: true, pace: 1};
 export function step(dt, clock) {
   for (const id in on) { const e = on[id], d = EV[id]; e.age += dt; e.t -= dt; if (e.t > 0 || e.age === dt) d.tick?.(e, dt, clock); if (e.t <= 0 && !(id === 'fire' && !e.done && e.age < 130)) { delete on[id]; d.end?.(e); } else if (id === 'fire' && e.t <= 0) d.tick(e, dt, clock); }

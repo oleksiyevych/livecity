@@ -63,7 +63,7 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 #tools,#dock{transition:opacity .5s}body.calm #tools:not(:focus-within),body.calm #dock:not(:focus-within){opacity:0;pointer-events:none}body.calm #dock:not(:focus-within)>*{pointer-events:none}
 body.play #dock{display:none}#head{left:calc(14px + var(--il));top:calc(14px + var(--it))}
 /* Робочий стіл: притемнене місто, темна смуга під панеллю завдань і панелька під відкритими програмами */
-#dim{position:fixed;inset:0;background:#080c12;opacity:0;pointer-events:none;transition:opacity .6s}body.dim #dim{opacity:var(--dim,.5);transition-duration:3s}#head{transition:opacity .6s}body.dim #head{opacity:.6}
+#dim{position:fixed;inset:0;background:#080c12;opacity:0;pointer-events:none;transition:opacity .6s}body.dim #dim{opacity:var(--dim,.5);transition-duration:3s}#head{transition:opacity .6s}body.dim #head{opacity:.6}body.wall #fol{margin-left:96px}/* ліворуч зазвичай стоять значки столу */
 #strip{position:fixed;left:0;right:0;bottom:0;height:var(--ib);background:rgb(10 14 18/.84);opacity:0;pointer-events:none;transition:opacity .35s}body.wall.max #strip{opacity:1}
 #pill{position:fixed;background:rgb(10 14 18/.5);border:1px solid rgb(233 236 217/.16);border-radius:9px;opacity:0;pointer-events:none;transition:left .25s,width .25s,opacity .35s}body.wall:not(.max) #pill.on{opacity:1}
 #hud{position:fixed;left:18px;right:20px;bottom:18px;display:none;align-items:end;gap:14px;pointer-events:none}body.play #hud{display:flex}
@@ -100,6 +100,7 @@ textarea::placeholder,input::placeholder{color:var(--mute);opacity:1}
 .res{padding:0 0 14px;margin-bottom:16px;border-bottom:1px solid var(--line)}.res h4{margin:0 0 6px;font-size:14px;line-height:1.4;font-weight:400;color:var(--mute)}.res div{white-space:pre-wrap;overflow-wrap:anywhere}
 .res button,.link{margin:6px 14px 0 0;min-height:28px;color:var(--gold);text-decoration:underline;text-underline-offset:4px}
 .panel ul{margin:14px 0 0;padding:0;list-style:none}.panel li{padding:6px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:44px 1fr;font-size:13.5px}.panel li time{color:var(--mute);font-variant-numeric:tabular-nums}
+.panel .life li{grid-template-columns:62px 1fr}.tabs{margin:0 0 10px;flex-wrap:nowrap}.tabs button{flex:1}
 .x{float:right;width:30px;height:30px;margin:-5px -7px 0 0;font-size:20px;line-height:1}.x:hover{background:var(--line)}
 .row{display:flex;flex-wrap:wrap;gap:5px}.row button{min-height:30px;padding:0 10px;background:var(--deep);border:1px solid var(--line);font-size:13px}.row button:hover{border-color:var(--ink)}.row [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--wood)}.row button:disabled{opacity:.5;cursor:default;border-color:var(--line)}
 .two{flex-wrap:nowrap;margin-top:7px}.two .do{font-size:13px;border:0;background:var(--gold);color:var(--wood)}.two .dim{background:var(--line);color:var(--ink)}.two .dim:hover,.two .dim.hov{background:#5d7067}
