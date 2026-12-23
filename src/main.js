@@ -218,7 +218,7 @@ addEventListener('keydown', e => { if (typing()) { if (e.key === 'Escape') docum
 addEventListener('keyup', e => PY.G.keys.delete(e.code)); addEventListener('blur', () => PY.G.keys.clear()); addEventListener('resize', resize);
 /* На робочому столі керування вмикає клік по місту, а за хвилину спокою кнопки ховаються самі */
 let still, idleAt = performance.now(), active = true; const REST = 60000;
-function setActive(on) { active = on; document.body.classList.toggle('calm', !on); HOST?.mouse?.(wall ? on ? 2 : 1 : 0); if (!on) { showSide(null); if (picked) pick(null); HOST?.untype?.(); } else stir(); }
+function setActive(on) { active = on; document.body.classList.toggle('calm', !on); HOST?.mouse?.(wall ? on ? 2 : 1 : 0); if (!on) { showSide(null); if (picked) pick(null); HOST?.untype?.(); } else { document.body.style.setProperty('--tw', $('tools').offsetWidth + 'px'); stir(); } }
 const stir = () => { idleAt = performance.now(); if (wall && !active) return; document.body.classList.remove('calm'); clearTimeout(still); still = setTimeout(() => { if (dType ? $(dType.id)?.value : !wall && typing()) return stir(); if (wall) setActive(false); else if (!picked && !panel && !PY.G.on && matchMedia('(hover:hover)').matches) document.body.classList.add('calm'); }, REST); }; for (const t of ['pointermove', 'pointerdown', 'wheel']) addEventListener(t, stir, {passive: true}); setTimeout(stir);
 
 /* ================= Мишка й текст із робочого столу: програма передає їх, бо зверху лежать значки ================= */
