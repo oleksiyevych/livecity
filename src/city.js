@@ -2,6 +2,7 @@
 import * as K from './kit.js';
 import * as WN from './winter.js';
 import * as FL from './floors.js';
+import * as LD from './land.js';
 import {THREE, RoundedBoxGeometry, S, box, cyl, sph, ao, tone, dot, planks, tiles, under, rug, block, shadowed, books, shelf, sofa, table, chair, desk, counter, sink, stove, fridge, plant, bench, easel, flowerbed, shell, seams, part, picture, upper, cottage, plantTree, stone, noise, rr, R, one, deck, solo, scene, OAK, NUT, PINE, LINEN, STEEL, INK, WHITE, CLAY, LEAF, TAU, clamp} from './kit.js';
 const $ = id => document.getElementById(id), T_ = () => K.T;
 
@@ -60,6 +61,7 @@ function roofBits(x, y, w, d, z) { box(x + .1, y + .1, z, w - .2, d - .2, .06, '
 function block_(x, y, w, d, n, o) { // житловий чи офісний корпус: фасад на n поверхів
   const H = n * FH, T = T_(), hi = K.houses.length; K.houses.push({i: hi, x, y, w, d, n, fh: FH, cut: n + 1, signs: [], lights: []}); K.CUT.rect.value[hi].set(x - .2, y - .2, x + w + 1.28, y + d + 1.28); ao(x, y, w, d, .6, .8); block(x, y, w, d); box(x, y, 0, w, d, H, o.c, 0);
   for (let k = 1; k <= n; k++) box(x - .07, y - .07, k * FH - .16, w + .14, d + .14, .16, o.band || tone(o.c, .06), 0);
+  back(x, y, w, d, n, o);
   if (o.brick) for (const [f, base, from, len] of [['y', y + d, x, w], ['x', x + w, y, d]]) for (let i = 0; i < len * H * .55; i++) slab(f, from + rr(.05, len - .5), base - .02, Math.floor(rr(.4, H - .3) / .16) * .16, .4, .035, .12, tone(o.c, rr(-.05, .05)));
   for (const [f, base, from, len] of [['y', y + d, x, w], ['x', x + w, y, d]]) {
     if (o.glass) { const q = len / Math.round(len / 1.1); for (let k = o.lobby ? 1 : 0; k < n; k++) { let lit = R() < .4; for (let i = 0; i < Math.round(len / 1.1); i++) { if (R() < .3) lit = !lit; pane(f, from + i * q + .05, base + .05, k * FH + .12, q - .1, FH - .4, lit ? one(WARM) : one(COOL), .1); } } for (let i = 0; i <= Math.round(len / 1.1); i++) slab(f, from + i * q - .045, base, 0, .09, .17, H, o.mull || '#40525a'); continue; }
@@ -67,6 +69,9 @@ function block_(x, y, w, d, n, o) { // житловий чи офісний ко
   }
 }
 
+/* Дальні стіни: їх видно, коли місто повернуте */
+function back(x, y, w, d, n, o) { const H = n * FH, pick = (l, a, b) => l[Math.floor(K.hash(a * 3.1 + x, b * 7.7 + y) * l.length)]; for (const [f, base, from, len] of [['y', y, x, w], ['x', x, y, d]]) { if (o.glass) { const m = Math.round(len / 1.1), q = len / m; for (let k = 0; k < n; k++) for (let i = 0; i < m; i++) pane(f, from + i * q + .05, base - .05, k * FH + .12, q - .1, FH - .4, K.hash(i + k * 13, x + y) < .35 ? pick(WARM, i, k) : pick(COOL, i, k), .1); for (let i = 0; i <= m; i++) slab(f, from + i * q - .045, base - .14, 0, .09, .16, H, o.mull || '#40525a'); continue; }
+    const m = Math.round(len / 2.75), q = len / m; for (let k = 0; k < n; k++) for (let i = 0; i < m; i++) { if (!k && i % 2) continue; const u = from + i * q + (q - 1.4) / 2, z = k * FH + .85, l = K.hash(i + k * 5, x * 2 + y) < .5 ? pick(WARM, i, k) : pick(COOL, i, k); slab(f, u, base - .09, z, 1.4, .1, 1.45, o.fr || WHITE); pane(f, u + .1, base - .1, z + .1, .56, 1.25, l, .05); pane(f, u + .74, base - .1, z + .1, .56, 1.25, l, .05); } } }
 function door(id, face, u, base, c = '#3a4a50', w = 1.3) { slab(face, u - .16, base - .03, 0, w + .32, .14, 2.55, '#d9d2c4'); slab(face, u, base - .01, 0, w, .16, 2.3, c); pane(face, u + .22, base + .17, 1.1, w - .44, .95, 'shop', .03); slab(face, u - .4, base, 2.62, w + .8, .95, .1, '#4a5257'); slab(face, u - .1, base + .1, 0, w + .2, .8, .06, '#a79c8b'); const o = base + 1.15; doors[id] = face === 'y' ? {x: u + w / 2, y: o, lv: 0, f: [0, -1]} : {x: o, y: u + w / 2, lv: 0, f: [-1, 0]}; }
 /* ---------- Транспорт ---------- */
 const prof = (pts, w, c, bev = .07) => { const s = new THREE.Shape(); pts.forEach(([u, v], i) => i ? s.lineTo(u, v) : s.moveTo(u, v)); const g = new THREE.ExtrudeGeometry(s, {depth: w - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 1, steps: 1}); g.translate(0, 0, -w / 2 + bev); K.B.put(g, c, (x, y) => .72 + .28 * clamp(y / .9, 0, 1)); };
@@ -242,6 +247,6 @@ function lot() { // машини на стоянці вздовж вулиці
 
 export function restyle(id, s) { return FLAT[s]; } export {FLAT, car, bench, small, grate, stripe, bike, sign as board, wheel, lampBox, FH};
 export async function build(canvas, winter) { win_ = winter;
-  await Promise.all(['400', '600'].map(w => document.fonts.load(w + ' 40px Onest', 'Обрій ABC'))).catch(() => {}); K.start(canvas); if (win_) WN.before(); plan(); lot(); FL.fill(); if (win_) WN.after(); for (const [k, x, y, s, z] of treesAt) K.planted.push([k, x, y, s, z]); K.finish(); for (const [x, y] of LOTS) K.rooms.push({x, y, w: 11, h: 9, lot: 1}); K.lights(); FL.lamps(); for (const g of glows) K.addGlow(g); if (win_) WN.lights_(); scene.background = null; K.renderer.setClearColor('#5d6166');
+  await Promise.all(['400', '600'].map(w => document.fonts.load(w + ' 40px Onest', 'Обрій ABC'))).catch(() => {}); K.start(canvas); if (win_) WN.before(); plan(); lot(); FL.fill(); if (win_) WN.after(); for (const [k, x, y, s, z] of treesAt) K.planted.push([k, x, y, s, z]); K.finish(); LD.build(win_); for (const [x, y] of LOTS) K.rooms.push({x, y, w: 11, h: 9, lot: 1}); K.lights(); FL.lamps(); for (const g of glows) K.addGlow(g); if (win_) WN.lights_(); scene.background = null; K.renderer.setClearColor(win_ ? '#d8e3f0' : '#8fa35d');
 }
 export const weight = () => { let n = 0, m = 0; scene.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position) { m++; n += (o.geometry.index?.count || o.geometry.attributes.position.count) / 3 * (o.count ?? 1); } }); return [Math.round(n), m]; };

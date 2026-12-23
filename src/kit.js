@@ -181,7 +181,7 @@ function meadow(onPath) { // трава й польові квіти
   for (let i = 0; i < 16000 && list.length < 4200; i++) { const x = rr(-20, 84), y = rr(-20, 84), n = noise(x * .3, y * .3); if ((inside(Math.floor(x), Math.floor(y)) && kindOf[at(Math.floor(x), Math.floor(y))]) || FIELDS.some(f => x > f[0] && x < f[0] + f[2] && y > f[1] && y < f[1] + f[3]) || Math.hypot(x - 42.6, y - 36.4) < 3.4 || near(x, y, .5) || n < .3 || onPath(x, y, .8)) continue; list.push([x, y]); if (n > .66 && R() > .62) fl.push([x, y]); }
   const o = new THREE.Object3D(), put = (geo, mat, l, f) => { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((p, i) => { f(p, o); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, col(p[2])); }); m.receiveShadow = true; scene.add(m); return m; };
   put(tuft, leafMat, list.map(([x, y]) => [x, y, tone(noise(x * .16, y * .16) > .5 ? '#96a158' : '#6f8546', rr(-.05, .06))]), (p, o) => { o.position.set(p[0], 0, p[1]); o.rotation.y = R() * 6; o.scale.setScalar(rr(.7, 1.5)); }); const s = new THREE.SphereGeometry(.055, 6, 4); s.scale(1, .6, 1); put(s, new THREE.MeshLambertMaterial(), fl.map(([x, y]) => [x, y, noise(x * .1, y * .1) > .5 ? one(['#efe7d2', '#e2c25c']) : one(['#b98aa8', '#efe7d2', '#c86a55'])]), (p, o) => { o.position.set(p[0], rr(.16, .28), p[1]); o.rotation.set(0, 0, 0); o.scale.setScalar(rr(.8, 1.3)); }); }
-function terrain() { ground = new THREE.CanvasTexture(paper); ground.colorSpace = THREE.SRGBColorSpace; ground.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(N + OFF * 2, N + OFF * 2), new THREE.MeshLambertMaterial({map: ground})); m.rotation.x = -Math.PI / 2; m.position.set(C, 0, C); m.receiveShadow = true; scene.add(m); const g = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({color: env.winter ? '#c9d4e0' : '#bdb7ab'})); g.rotation.x = -Math.PI / 2; g.position.set(C, -.05, C); scene.add(g); }
+function terrain() { ground = new THREE.CanvasTexture(paper); ground.colorSpace = THREE.SRGBColorSpace; ground.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(N + OFF * 2, N + OFF * 2), new THREE.MeshLambertMaterial({map: ground})); m.rotation.x = -Math.PI / 2; m.position.set(C, 0, C); m.receiveShadow = true; scene.add(m); }
 
 /* ---------- Світло за годинником ---------- */
 let sun, sky; export const roomLights = []; let glow;
@@ -223,11 +223,13 @@ export const put = {
 
 /*PEOPLE*/
 /* ---------- Камера й показ ---------- */
-export const view = {x: C, y: C, z: .8}; const DIR = new THREE.Vector3(1, .8165, 1).normalize(), RIGHT = new THREE.Vector3(1, 0, -1).normalize(), UP = new THREE.Vector3().crossVectors(DIR, RIGHT).normalize(); // нахил 30°: похилі лінії йдуть рівно «два пікселі вбік, один угору»
+export const view = {x: C, y: C, z: .8, a: 0, t: Math.PI / 6}, EDGE = [-52, 148], TILT = [.3, 1.35]; // a: поворот довкола, t: нахил; типово 45° і 30°, тоді похилі лінії йдуть рівно «два пікселі вбік, один угору»
+const DIR = new THREE.Vector3(), RIGHT = new THREE.Vector3(), UP = new THREE.Vector3();
+const axes = () => { const a = Math.PI / 4 + view.a, c = Math.cos(view.t); DIR.set(c * Math.cos(a), Math.sin(view.t), c * Math.sin(a)); RIGHT.set(Math.sin(a), 0, -Math.cos(a)); UP.crossVectors(DIR, RIGHT).normalize(); }; axes();
 export let BW = 1, BH = 1, pixel = true; let VW = 1, VH = 1, span = 64, texel = .05, rt = null, eco = false;
 const post = new THREE.ShaderMaterial({uniforms: {c: {value: null}, d: {value: null}, one: {value: new THREE.Vector2()}, thr: {value: 1}, px: {value: 1}}, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `
   varying vec2 v; uniform sampler2D c, d; uniform vec2 one; uniform float thr, px;
-  float z(vec2 o){ return texture2D(d, clamp(v + o * one, one * .5, 1. - one * .5)).x * 299.; }
+  float z(vec2 o){ return texture2D(d, clamp(v + o * one, one * .5, 1. - one * .5)).x * 899.; }
   float bayer(vec2 p){ ivec2 q = ivec2(mod(p, 4.)); int i = q.x + q.y * 4; float m[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); return m[i] / 16. - .47; }
   void main(){
     gl_FragColor = vec4(texture2D(c, v).rgb, 1.);
@@ -242,23 +244,31 @@ const post = new THREE.ShaderMaterial({uniforms: {c: {value: null}, d: {value: n
 export function size(w, h, wantPixel) {
   const D = devicePixelRatio || 1; pixel = wantPixel; const px = pixel ? Math.max(2, Math.round(h * D / 720)) : eco ? 1.6 : 1; BW = Math.ceil(w * D / px); BH = Math.ceil(h * D / px); VW = BW * px / D; VH = BH * px / D;
   renderer.setPixelRatio(1); renderer.setSize(BW, BH, false); Object.assign(renderer.domElement.style, {width: VW + 'px', height: VH + 'px', imageRendering: pixel ? 'pixelated' : 'auto'});
-  const mk = () => { const q = new THREE.WebGLRenderTarget(BW, BH, {type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter}); q.depthTexture = new THREE.DepthTexture(BW, BH, THREE.UnsignedIntType); return q; }; rt?.dispose(); rtS?.dispose(); rt = mk(); rtS = mk(); lastAim = ''; copy.uniforms.c.value = rtS.texture; copy.uniforms.d.value = rtS.depthTexture; post.uniforms.px.value = pixel ? 1 : 0; { post.uniforms.c.value = rt.texture; post.uniforms.d.value = rt.depthTexture; post.uniforms.one.value.set(1 / BW, 1 / BH); } camera ||= new THREE.OrthographicCamera(); aim(); return [VW, VH];
+  const mk = m => { const q = new THREE.WebGLRenderTarget(BW + m * 2, BH + m * 2, {type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter}); q.depthTexture = new THREE.DepthTexture(BW + m * 2, BH + m * 2, THREE.UnsignedIntType); return q; }; MG = Math.ceil(BW * .1); rt?.dispose(); rtS?.dispose(); rt = mk(0); rtS = mk(MG); lastAim = ''; copy.uniforms.c.value = rtS.texture; copy.uniforms.d.value = rtS.depthTexture; post.uniforms.px.value = pixel ? 1 : 0; { post.uniforms.c.value = rt.texture; post.uniforms.d.value = rt.depthTexture; post.uniforms.one.value.set(1 / BW, 1 / BH); } camera ||= new THREE.OrthographicCamera(); aim(); return [VW, VH];
 }
+let camS = null, MG = 0, pa = 0, pb = 0; // camS дивиться з запасом MG пікселів навколо, щоб під час руху камери не перемальовувати місто щокадру
+const lens = (c, m) => { const h = texel / 2; c.left = -(BW + m * 2) * h; c.right = -c.left; c.top = (BH + m * 2) * h; c.bottom = -c.top; c.near = 1; c.far = 900; }, put_ = c => { const p = c.position.set(0, 0, 0).addScaledVector(RIGHT, pa * texel).addScaledVector(UP, pb * texel).addScaledVector(DIR, C * (DIR.x + DIR.z)), q = p.clone(); p.addScaledVector(DIR, 400); c.up.set(0, 1, 0); c.lookAt(q); c.updateProjectionMatrix(); c.updateMatrixWorld(); };
 export function aim() {
-  span = VW < VH ? 40 * VW / VH : Math.max(64, 36 * VW / VH); const s = span / view.z; texel = s / BW; camera.left = -s / 2; camera.right = s / 2; camera.top = s / 2 * BH / BW; camera.bottom = -camera.top; camera.near = 1; camera.far = 300;
-  const c = new THREE.Vector3(view.x, 0, view.y); for (const a of [RIGHT, UP]) { const k = c.dot(a); c.addScaledVector(a, Math.round(k / texel) * texel - k); } // зсув лише на цілі пікселі, щоб картинка не мерехтіла
-  camera.position.copy(c).addScaledVector(DIR, 120); camera.up.set(0, 1, 0); camera.lookAt(c); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); post.uniforms.thr.value = clamp(texel * 17, .3, 1.3);
+  span = VW < VH ? 40 * VW / VH : Math.max(64, 36 * VW / VH); texel = span / view.z / BW; axes(); lens(camera, 0);
+  pa = Math.round((view.x * RIGHT.x + view.y * RIGHT.z) / texel); pb = Math.round((view.x * UP.x + view.y * UP.z) / texel); // зсув лише на цілі пікселі, щоб картинка не мерехтіла
+  put_(camera); post.uniforms.thr.value = clamp(texel * 17, .3, 1.3);
 }
 const V = new THREE.Vector3(); export const screen = (x, h, y) => { V.set(x, h, y).project(camera); return [(V.x + 1) / 2 * VW, (1 - V.y) / 2 * VH]; };
+export const toward = (x, z, y) => DIR.x * x + DIR.y * z + DIR.z * y; // що більше, то ближче до глядача
 export const unit = () => VW / (span / view.z), scale = () => BW / VW;
-export function pan(dx, dy) { const u = unit(), a = dx / u / Math.SQRT2, b = dy / u / Math.SQRT2 / .5; view.x = clamp(view.x - a - b, 0, 98); view.y = clamp(view.y - b + a, 0, 98); aim(); }
+/* Зсув на екрані (праворуч, угору) в одиницях міста → зсув на землі */
+export const slide = (r, u) => { const s = u / Math.sin(view.t), n = Math.hypot(DIR.x, DIR.z) || 1; return [RIGHT.x * r - DIR.x / n * s, RIGHT.z * r - DIR.z / n * s]; };
+export const hold = () => { view.x = clamp(view.x, ...EDGE); view.y = clamp(view.y, ...EDGE); };
+export function pan(dx, dy) { const u = unit(), [a, b] = slide(-dx / u, dy / u); view.x += a; view.y += b; hold(); aim(); }
+export function turn(da, dt) { view.a = (view.a + da) % TAU; view.t = clamp(view.t + dt, ...TILT); aim(); }
 /* Показ у два шари: нерухоме місто лежить у своєму буфері й перемальовується зрідка, а щокадру додаються лише люди й машини */
-let rtS = null, lastAim = '', staticAt = 0, swayAt = 0;
-const copy = new THREE.ShaderMaterial({uniforms: {c: {value: null}, d: {value: null}}, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 v; uniform sampler2D c, d; void main(){ gl_FragColor = texture2D(c, v); gl_FragDepth = texture2D(d, v).x; }'}), copyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copy), flat1 = new THREE.Scene(); copyQuad.frustumCulled = false; flat1.add(copyQuad);
+let rtS = null, lastAim = '', staticAt = 0, sa = 0, sb = 0;
+const copy = new THREE.ShaderMaterial({uniforms: {c: {value: null}, d: {value: null}, o: {value: new THREE.Vector2()}, n: {value: new THREE.Vector2()}}, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform vec2 o, n; uniform sampler2D c, d; void main(){ vec2 v = (gl_FragCoord.xy + o) / n; gl_FragColor = texture2D(c, v); gl_FragDepth = texture2D(d, v).x; }'}), copyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copy), flat1 = new THREE.Scene(); copyQuad.frustumCulled = false; flat1.add(copyQuad);
 export const stats = {static: 0, frames: 0}; export const quality = {sway: 140, light: 1};
 export function render(now = performance.now()) {
-  const key = view.x.toFixed(3) + view.y.toFixed(3) + view.z.toFixed(4) + BW + 'x' + BH, moved = key !== lastAim; stats.frames++;
-  if (moved || (env.dirty && now - staticAt > 60) || now - staticAt > quality.sway) { lastAim = key; staticAt = now; env.dirty = false; stats.static++; renderer.autoClear = true; camera.layers.set(0); renderer.setRenderTarget(rtS); renderer.render(scene, camera); }
+  const key = view.z.toFixed(4) + view.a.toFixed(4) + view.t.toFixed(4) + BW + 'x' + BH, moved = key !== lastAim || Math.abs(pa - sa) > MG || Math.abs(pb - sb) > MG; stats.frames++;
+  if (moved || (env.dirty && now - staticAt > 60) || now - staticAt > quality.sway) { lastAim = key; staticAt = now; env.dirty = false; stats.static++; sa = pa; sb = pb; camS ||= new THREE.OrthographicCamera(); lens(camS, MG); put_(camS); renderer.autoClear = true; renderer.setRenderTarget(rtS); renderer.render(scene, camS); }
+  copy.uniforms.o.value.set(MG + pa - sa, MG + pb - sb); copy.uniforms.n.value.set(BW + MG * 2, BH + MG * 2);
   renderer.autoClear = false; renderer.setRenderTarget(rt); renderer.render(flat1, camera); camera.layers.set(1); renderer.render(scene, camera); camera.layers.set(0);
   renderer.setRenderTarget(null); renderer.render(flat2, camera); renderer.autoClear = true;
 }

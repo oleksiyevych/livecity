@@ -100,7 +100,15 @@ func ui(f func()) {
 	call("PostMessageW", hwnd, wmRun, 0, 0)
 }
 func send(k string, v any) {
-	if !ready {
+	if ready {
+		push_(k, v)
+	}
+}
+
+// Відповідь на запит сторінки йде завжди, навіть коли місто ще завантажується: інакше сторінка чекала б на неї вічно
+func reply(k string, id int, v any) { push_(k, map[string]any{"id": id, "v": v}) }
+func push_(k string, v any) {
+	if !embedded {
 		return
 	}
 	b, _ := json.Marshal(v)
@@ -352,7 +360,7 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 		full := mouseOn.Load() == 2
 		switch wp {
 		case 0x200:
-			if full || held {
+			if full || held || heldR {
 				push("move", i.P, 0)
 			}
 		case 0x201:
@@ -382,6 +390,9 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 		case 0x204: // поки містом керують, меню Windows не вискакує; над значком усе як завжди
 			if (full || mouseOn.Load() == 3) && overDesk(i.P) && ask(desk, 0x103D) == -1 {
 				heldR = true
+				if full { // правою тягнуть місто
+					push("rdown", i.P, 0)
+				}
 				return 1
 			}
 		case 0x205:
@@ -754,7 +765,7 @@ func weather(zone string) any {
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */
-const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir)=>ask('files',JSON.stringify({op,dir})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,onBar:f=>cb.bar=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir,o)=>ask('files',JSON.stringify({op,dir,...o})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,onBar:f=>cb.bar=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
 
 func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 	var m struct {
@@ -798,7 +809,7 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 	case "login":
 		loginClaude()
 	case "weather":
-		go func() { v := weather(m.V); ui(func() { send("weather", map[string]any{"id": m.ID, "v": v}) }) }()
+		go func() { v := weather(m.V); ui(func() { reply("weather", m.ID, v) }) }()
 	}
 }
 

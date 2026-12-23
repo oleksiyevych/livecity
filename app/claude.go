@@ -24,6 +24,9 @@ type rpcIn struct {
 	Fast   bool
 	Op     string
 	Dir    string
+	Type   string
+	Path   string
+	Words  []string
 }
 
 var (
@@ -133,8 +136,17 @@ func askClaude(q rpcIn) map[string]any {
 /* ---------- Файли ---------- */
 func folder(k string) string {
 	id := windows.FOLDERID_Desktop
-	if k == "downloads" {
+	switch k {
+	case "downloads":
 		id = windows.FOLDERID_Downloads
+	case "pictures":
+		id = windows.FOLDERID_Pictures
+	case "documents":
+		id = windows.FOLDERID_Documents
+	case "videos":
+		id = windows.FOLDERID_Videos
+	case "music":
+		id = windows.FOLDERID_Music
 	}
 	p, _ := windows.KnownFolderPath(id, 0)
 	return p
@@ -167,6 +179,27 @@ func files(q rpcIn) map[string]any {
 		plan = nil
 		logf("файли: розкладено %d, не вийшло %d", n, len(bad))
 		return map[string]any{"n": n, "bad": bad}
+	case "find": // лише читає назви й дати
+		at := []string{folder(q.Dir)}
+		if q.Dir == "" {
+			at = []string{folder("desktop"), folder("downloads"), folder("pictures"), folder("documents"), folder("videos"), folder("music")}
+		}
+		l, named := findFiles(at, q.Type, q.Words, 12, hidden, time.Now().Add(9*time.Second))
+		for i, end := 0, time.Now().Add(6*time.Second); i < len(l) && i < 8 && time.Now().Before(end); i++ {
+			l[i].Thumb = thumb(l[i].Path, 88)
+		}
+		logf("файли: знайдено %d", len(l))
+		return map[string]any{"list": l, "named": named}
+	case "show": // відкрити теку й виділити файл, сам файл не запускається
+		if i, e := os.Stat(q.Path); e != nil || i.IsDir() || strings.Contains(q.Path, `"`) {
+			return map[string]any{"err": "gone"}
+		}
+		c := exec.Command("explorer.exe")
+		c.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + filepath.Clean(q.Path) + `"`}
+		if e := c.Start(); e == nil {
+			go c.Wait()
+		}
+		return map[string]any{"ok": true}
 	case "undo":
 		n, bad := undoPlan(journal)
 		logf("файли: повернуто %d, не вийшло %d", n, len(bad))
@@ -198,6 +231,6 @@ func rpc(k string, id int, v string) {
 		case "files":
 			r = files(q)
 		}
-		ui(func() { send("rpc", map[string]any{"id": id, "v": r}) })
+		ui(func() { reply("rpc", id, r) })
 	}()
 }
