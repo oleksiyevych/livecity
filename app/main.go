@@ -1,0 +1,885 @@
+//go:build windows
+
+// Живе місто: програма для Windows. Місто лежить на робочому столі замість шпалер, а за клавішами Ctrl+Alt+G виходить на весь екран, щоб грати.
+package main
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/wailsapp/go-webview2/pkg/edge"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+//go:embed all:web
+var web embed.FS
+
+const (
+	name  = "Живе місто"
+	class = "LiveCityHost"
+	host  = "city.local"
+
+	wmTray, wmRun, wmShow        = 0x8001, 0x8002, 0x8003
+	idPlay, idWatch, idWall      = 1, 2, 3
+	idAuto, idExit, idWeb, idMon = 10, 11, 12, 100
+	idNew                        = 13
+	artifact                     = "https://claude.ai/artifact/XUi7JZaWbYbB8rz1G1Acgw"
+)
+
+var (
+	u32, s32, k32 = windows.NewLazySystemDLL("user32.dll"), windows.NewLazySystemDLL("shell32.dll"), windows.NewLazySystemDLL("kernel32.dll")
+	hwnd          uintptr
+	taskbarMsg    uintptr
+	cr            *edge.Chromium
+	mode          = "wall"
+	attached      bool
+	paused        bool
+	ready         bool
+	busy          = -1
+	icon          uintptr
+	mu            sync.Mutex
+	queue         []func()
+	dir           = filepath.Join(os.Getenv("LocalAppData"), "LiveCity")
+	conf          struct{ Monitor string }
+	quitting      bool
+	embedded      bool
+	placed        rect
+	version       = "0"  // справжній номер підставляє збірка
+	fresh         string // завантажена нова версія, чекає перезапуску
+	alive         bool
+	stale, wakes  int
+	born          = time.Now()
+	lastBeat      time.Time
+)
+
+//go:uintptrescapes
+func call(p string, a ...uintptr) uintptr { r, _, _ := u32.NewProc(p).Call(a...); return r }
+
+var keep = map[string]*uint16{} // рядки для Windows живуть, поки живе програма
+func ptr(s string) uintptr {
+	if keep[s] == nil {
+		keep[s], _ = windows.UTF16PtrFromString(s)
+	}
+	return uintptr(unsafe.Pointer(keep[s]))
+}
+func logf(f string, a ...any) {
+	if w, e := os.OpenFile(filepath.Join(dir, "log.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); e == nil {
+		fmt.Fprintf(w, time.Now().Format("2006-01-02 15:04:05 ")+f+"\n", a...)
+		w.Close()
+	}
+}
+
+// виконати у головному потоці
+func ui(f func()) {
+	mu.Lock()
+	queue = append(queue, f)
+	mu.Unlock()
+	call("PostMessageW", hwnd, wmRun, 0, 0)
+}
+func send(k string, v any) {
+	if !ready {
+		return
+	}
+	b, _ := json.Marshal(v)
+	cr.Eval(fmt.Sprintf("window.cityHost&&cityHost._(%q,%s)", k, b))
+}
+
+/* ---------- Монітори ---------- */
+type rect struct{ L, T, R, B int32 }
+type monInfo struct {
+	Size      uint32
+	Mon, Work rect
+	Flags     uint32
+	Device    [32]uint16
+}
+type monitor struct {
+	h       uintptr
+	r, work rect
+	dev     string
+	main    bool
+}
+
+var found []monitor
+var enumMon = syscall.NewCallback(func(h, dc, r, p uintptr) uintptr {
+	i := monInfo{}
+	i.Size = uint32(unsafe.Sizeof(i))
+	call("GetMonitorInfoW", h, uintptr(unsafe.Pointer(&i)))
+	found = append(found, monitor{h, i.Mon, i.Work, windows.UTF16ToString(i.Device[:]), i.Flags&1 == 1})
+	return 1
+})
+
+func monitors() []monitor { found = nil; call("EnumDisplayMonitors", 0, 0, enumMon, 0); return found }
+func target() monitor {
+	l := monitors()
+	for _, m := range l {
+		if m.dev == conf.Monitor {
+			return m
+		}
+	}
+	for _, m := range l {
+		if m.main {
+			return m
+		}
+	}
+	if len(l) > 0 {
+		return l[0]
+	}
+	return monitor{r: rect{0, 0, 1920, 1080}}
+}
+
+/* ---------- Місце за значками робочого столу ---------- */
+var workerW, defView uintptr
+var enumTop = syscall.NewCallback(func(h, p uintptr) uintptr {
+	if d := call("FindWindowExW", h, 0, ptr("SHELLDLL_DefView"), 0); d != 0 {
+		defView = d
+		workerW = call("FindWindowExW", 0, h, ptr("WorkerW"), 0)
+	}
+	return 1
+})
+
+const (
+	gwlStyle, gwlEx   = ^uintptr(15), ^uintptr(19) // -16, -20
+	wsChild, wsPopup  = 0x40000000, 0x80000000
+	exLayered, exTool = 0x80000, 0x80
+	exNoRedir         = 0x200000
+)
+
+func style(add, del uintptr) {
+	s := call("GetWindowLongPtrW", hwnd, gwlStyle)
+	call("SetWindowLongPtrW", hwnd, gwlStyle, s&^del|add)
+}
+func exStyle(add, del uintptr) {
+	s := call("GetWindowLongPtrW", hwnd, gwlEx)
+	call("SetWindowLongPtrW", hwnd, gwlEx, s&^del|add)
+}
+
+func attach() bool {
+	prog := call("FindWindowW", ptr("Progman"), 0)
+	if prog == 0 {
+		return false
+	}
+	var res uintptr
+	call("SendMessageTimeoutW", prog, 0x052C, 0xD, 0x1, 0, 1000, uintptr(unsafe.Pointer(&res)))
+	workerW, defView = 0, 0
+	call("EnumWindows", enumTop, 0)
+	raised := call("GetWindowLongPtrW", prog, gwlEx)&exNoRedir != 0 // новіші збірки Windows 11: значки й шпалери лежать в одному вікні Progman
+	parent := workerW
+	if raised {
+		workerW = call("FindWindowExW", prog, 0, ptr("WorkerW"), 0)
+		defView = call("FindWindowExW", prog, 0, ptr("SHELLDLL_DefView"), 0)
+		parent = prog
+	}
+	if parent == 0 {
+		parent = prog
+	}
+	call("ShowWindow", hwnd, 0)
+	style(wsChild, wsPopup)
+	if raised {
+		exStyle(exLayered, 0)
+		call("SetLayeredWindowAttributes", hwnd, 0, 255, 2)
+	}
+	if call("SetParent", hwnd, parent) == 0 {
+		logf("SetParent не вдався, raised=%v", raised)
+		style(wsPopup, wsChild)
+		return false
+	}
+	m := target()
+	p := [2]int32{m.r.L, m.r.T}
+	call("MapWindowPoints", 0, parent, uintptr(unsafe.Pointer(&p)), 1)
+	after := uintptr(0)
+	if raised && defView != 0 {
+		after = defView // одразу під значками
+	}
+	call("SetWindowPos", hwnd, after, uintptr(p[0]), uintptr(p[1]), uintptr(m.r.R-m.r.L), uintptr(m.r.B-m.r.T), 0x10|0x40)
+	if raised && workerW != 0 {
+		call("SetWindowPos", workerW, hwnd, 0, 0, 0, 0, 0x13) // звичайні шпалери нижче за місто
+	}
+	attached = true
+	placed = m.r
+	logf("шпалери: raised=%v worker=%x view=%x %v", raised, workerW, defView, m.r)
+	return true
+}
+
+func detach() {
+	if !attached {
+		return
+	}
+	attached = false
+	call("ShowWindow", hwnd, 0)
+	call("SetParent", hwnd, 0)
+	style(wsPopup, wsChild)
+	exStyle(0, exLayered)
+	p := uintptr(0) // повернути звичайні шпалери
+	call("SystemParametersInfoW", 20, 0, p, 2)
+}
+
+func setMode(m string) {
+	mode = m
+	if m == "wall" {
+		if !attach() {
+			mode = "watch"
+			front()
+			balloon("Не вдалося лягти під значки", "Місто відкрите звичайним вікном на весь екран.")
+		}
+	} else {
+		detach()
+		front()
+	}
+	wake()
+	pause(false)
+	send("mode", mode)
+}
+
+// WebView2 запам’ятовує вікно схованим, якщо воно таким було під час створення чи перенесення, і не малює жодного кадру.
+// Сховати й показати його ще раз: єдиний надійний спосіб повідомити, що сторінку видно.
+func wake() {
+	if embedded {
+		cr.Hide()
+		cr.Show()
+		cr.Resize()
+		cr.NotifyParentWindowPositionChanged()
+	}
+}
+func front() {
+	m := target()
+	call("SetWindowPos", hwnd, 0, uintptr(m.r.L), uintptr(m.r.T), uintptr(m.r.R-m.r.L), uintptr(m.r.B-m.r.T), 0x40|0x20)
+	call("SetForegroundWindow", hwnd)
+	if embedded {
+		cr.Focus()
+	}
+}
+func pause(on bool) {
+	if on != paused {
+		paused = on
+		send("pause", on)
+	}
+}
+
+/* ---------- Значок біля годинника ---------- */
+type notify struct {
+	Size             uint32
+	Wnd              uintptr
+	ID, Flags, Msg   uint32
+	Icon             uintptr
+	Tip              [128]uint16
+	State, StateMask uint32
+	Info             [256]uint16
+	Ver              uint32
+	Title            [64]uint16
+	InfoFlags        uint32
+	Guid             windows.GUID
+	Balloon          uintptr
+}
+
+func tray(op uintptr, title, text string) {
+	n := notify{Wnd: hwnd, ID: 1, Flags: 7, Msg: wmTray, Icon: icon}
+	n.Size = uint32(unsafe.Sizeof(n))
+	copy(n.Tip[:], windows.StringToUTF16(name+": Ctrl+Alt+G, щоб грати"))
+	if text != "" {
+		n.Flags |= 16
+		n.InfoFlags = 1
+		copy(n.Title[:], windows.StringToUTF16(title))
+		copy(n.Info[:], windows.StringToUTF16(text))
+	}
+	s32.NewProc("Shell_NotifyIconW").Call(op, uintptr(unsafe.Pointer(&n)))
+}
+func balloon(title, text string) { tray(1, title, text) }
+
+func menu() {
+	m := call("CreatePopupMenu")
+	item := func(h uintptr, id uintptr, s string, on bool) {
+		f := uintptr(0)
+		if on {
+			f = 8
+		}
+		call("AppendMenuW", h, f, id, ptr(s))
+	}
+	item(m, idPlay, "Грати за себе\tCtrl+Alt+G", mode == "play")
+	item(m, idWatch, "Спостерігати на весь екран", mode == "watch")
+	item(m, idWall, "Лежати на робочому столі", mode == "wall")
+	call("AppendMenuW", m, 0x800, 0, 0)
+	if l := monitors(); len(l) > 1 {
+		sub, t := call("CreatePopupMenu"), target()
+		for i, q := range l {
+			s := fmt.Sprintf("Монітор %d, %d×%d", i+1, q.r.R-q.r.L, q.r.B-q.r.T)
+			if q.main {
+				s += ", головний"
+			}
+			item(sub, uintptr(idMon+i), s, q.dev == t.dev)
+		}
+		call("AppendMenuW", m, 0x10, sub, ptr("Де показувати"))
+	}
+	item(m, idAuto, "Запускати разом із Windows", autostart())
+	item(m, idWeb, "Відкрити місто в Claude", false)
+	item(m, idNew, "Перевірити оновлення (зараз "+version+")", false)
+	call("AppendMenuW", m, 0x800, 0, 0)
+	item(m, idExit, "Вийти", false)
+	var p [2]int32
+	call("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	call("SetForegroundWindow", hwnd)
+	id := call("TrackPopupMenu", m, 0x100|0x80|0x20, uintptr(p[0]), uintptr(p[1]), 0, hwnd, 0)
+	call("DestroyMenu", m)
+	switch {
+	case id == idPlay:
+		setMode("play")
+	case id == idWatch:
+		setMode("watch")
+	case id == idWall:
+		setMode("wall")
+	case id == idAuto:
+		setAuto(!autostart())
+	case id == idNew:
+		go update(true)
+	case id == idWeb:
+		open(artifact)
+	case id == idExit:
+		quitting = true
+		call("DestroyWindow", hwnd)
+	case id >= idMon:
+		if l := monitors(); int(id-idMon) < len(l) {
+			conf.Monitor = l[id-idMon].dev
+			saveConf()
+			detach()
+			setMode(mode)
+		}
+	}
+}
+
+const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+func autostart() bool {
+	k, e := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if e != nil {
+		return false
+	}
+	defer k.Close()
+	_, _, e = k.GetStringValue("LiveCity")
+	return e == nil
+}
+func setAuto(on bool) {
+	k, e := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if e != nil {
+		return
+	}
+	defer k.Close()
+	if on {
+		exe, _ := os.Executable()
+		k.SetStringValue("LiveCity", `"`+exe+`" --wall`)
+	} else {
+		k.DeleteValue("LiveCity")
+	}
+}
+func open(u string) {
+	if strings.HasPrefix(u, "https://") {
+		s32.NewProc("ShellExecuteW").Call(0, ptr("open"), ptr(u), 0, 0, 1)
+	}
+}
+func saveConf() {
+	b, _ := json.Marshal(conf)
+	os.WriteFile(filepath.Join(dir, "config.json"), b, 0o644)
+}
+
+/* ---------- Погода за вікном: open-meteo, без ключів і реєстрації ---------- */
+func get(u string, v any) error {
+	c := http.Client{Timeout: 12 * time.Second}
+	r, e := c.Get(u)
+	if e != nil {
+		return e
+	}
+	defer r.Body.Close()
+	b, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if e != nil {
+		return e
+	}
+	return json.Unmarshal(b, v)
+}
+func weather(zone string) any {
+	lat, lon := 0.0, 0.0
+	switch zone {
+	case "Europe/Kiev", "Europe/Kyiv":
+		lat, lon = 50.45, 30.52
+	case "Europe/Stockholm":
+		lat, lon = 57.71, 11.97
+	default:
+		p := strings.Split(zone, "/")
+		var g struct {
+			Results []struct{ Latitude, Longitude float64 }
+		}
+		if get("https://geocoding-api.open-meteo.com/v1/search?count=1&name="+url.QueryEscape(strings.ReplaceAll(p[len(p)-1], "_", " ")), &g) != nil || len(g.Results) == 0 {
+			return nil
+		}
+		lat, lon = g.Results[0].Latitude, g.Results[0].Longitude
+	}
+	var w struct {
+		Current struct {
+			Temperature float64 `json:"temperature_2m"`
+			Code        int     `json:"weather_code"`
+			Cloud       float64 `json:"cloud_cover"`
+		}
+	}
+	if e := get(fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,cloud_cover", lat, lon), &w); e != nil {
+		logf("погода: %v", e)
+		return nil
+	}
+	c, wet, kind := w.Current.Code, 0.0, "rain"
+	switch {
+	case c >= 51 && c <= 57:
+		wet = .35
+	case c >= 61 && c <= 82, c >= 95:
+		wet = .8
+	case c == 85, c == 86:
+		wet = .8
+	}
+	if c >= 71 && c <= 77 || c == 85 || c == 86 || w.Current.Temperature < .5 {
+		kind = "snow"
+	}
+	return map[string]any{"wet": wet, "kind": kind, "cloud": w.Current.Cloud / 100, "temp": w.Current.Temperature}
+}
+
+/* ---------- Сторінка й програма розмовляють ---------- */
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));window.cityHost={_:(k,v)=>k==='weather'?(q[v.id]&&q[v.id](v.v)):cb[k]&&cb[k](v),weather:()=>new Promise(r=>{q[++id]=r;s({k:'weather',id,v:Intl.DateTimeFormat().resolvedOptions().timeZone})}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+
+func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
+	var m struct {
+		K, V string
+		ID   int
+	}
+	if json.Unmarshal([]byte(s), &m) != nil {
+		return
+	}
+	switch m.K {
+	case "ready":
+		ready = true
+		send("mode", mode)
+	case "mode":
+		if m.V == "wall" || m.V == "watch" || m.V == "play" {
+			ui(func() { setMode(m.V) })
+		}
+	case "open":
+		open(m.V)
+	case "log":
+		logf("сторінка: %s", m.V)
+	case "beat":
+		beat(m.V)
+	case "weather":
+		go func() { v := weather(m.V); ui(func() { send("weather", map[string]any{"id": m.ID, "v": v}) }) }()
+	}
+}
+
+/* ---------- Пульс: чи справді місто малюється ---------- */
+func beat(v string) {
+	lastBeat = time.Now()
+	if v[0] == '1' {
+		stale = 0
+		if !alive {
+			alive = true
+			logf("місто малюється, версія %s, режим %s", version, mode)
+		}
+		return
+	}
+	if stale++; stale >= 2 && busy != 0 && call("IsIconic", hwnd) == 0 && wakes < 40 {
+		wakes++
+		logf("кадрів немає (%s), буджу сторінку, спроба %d", v, wakes)
+		stale = 0
+		ui(wake)
+	}
+}
+func watchdog() {
+	if !embedded || time.Since(lastBeat) < 25*time.Second || time.Since(born) < 25*time.Second || busy == 0 {
+		return
+	}
+	logf("сторінка мовчить, відкриваю знову")
+	lastBeat, ready = time.Now(), false
+	cr.Navigate("https://" + host + "/index.html")
+	wake()
+}
+
+/* ---------- Оновлення з GitHub: випуск → перевірка суми → заміна файла → перезапуск ---------- */
+const releases = "https://api.github.com/repos/oleksiyevych/livecity/releases/latest"
+
+func newer(a, b string) bool {
+	num := func(s string) (o [3]int) {
+		fmt.Sscanf(strings.TrimPrefix(s, "v"), "%d.%d.%d", &o[0], &o[1], &o[2])
+		return
+	}
+	x, y := num(a), num(b)
+	for i := range x {
+		if x[i] != y[i] {
+			return x[i] > y[i]
+		}
+	}
+	return false
+}
+func update(asked bool) {
+	say := func(s string) {
+		logf("оновлення: %s", s)
+		if asked {
+			ui(func() { balloon(name, s) })
+		}
+	}
+	var r struct {
+		Tag    string `json:"tag_name"`
+		Assets []struct {
+			Name, Digest string
+			URL          string `json:"browser_download_url"`
+		}
+	}
+	if e := get(releases, &r); e != nil {
+		say("не вдалося перевірити: " + e.Error())
+		return
+	}
+	if !newer(r.Tag, version) || r.Tag == fresh {
+		if asked {
+			say("У тебе вже найновіша версія, " + version)
+		}
+		return
+	}
+	for _, a := range r.Assets {
+		if a.Name != "LiveCity.exe" || !strings.HasPrefix(a.Digest, "sha256:") {
+			continue
+		}
+		c := http.Client{Timeout: 10 * time.Minute}
+		q, e := c.Get(a.URL)
+		if e != nil {
+			say(e.Error())
+			return
+		}
+		b, e := io.ReadAll(io.LimitReader(q.Body, 200<<20))
+		q.Body.Close()
+		sum := sha256.Sum256(b)
+		if e != nil || q.StatusCode != 200 || hex.EncodeToString(sum[:]) != a.Digest[7:] {
+			say("файл завантажився з помилкою, спробую пізніше")
+			return
+		}
+		exe, _ := os.Executable()
+		os.Remove(exe + ".old")
+		if e = os.WriteFile(exe+".new", b, 0o755); e == nil {
+			if e = os.Rename(exe, exe+".old"); e == nil {
+				if e = os.Rename(exe+".new", exe); e != nil {
+					os.Rename(exe+".old", exe)
+				}
+			}
+		}
+		if e != nil {
+			say("не можу замінити файл: " + e.Error())
+			return
+		}
+		logf("оновлення: встановлено %s", r.Tag)
+		ui(func() {
+			fresh = r.Tag
+			if mode == "wall" || asked {
+				restart()
+			} else {
+				balloon("Є нова версія "+r.Tag, "Увімкнеться, щойно місто повернеться на робочий стіл.")
+			}
+		})
+		return
+	}
+}
+func restart() {
+	exe, e := os.Executable()
+	if e != nil {
+		return
+	}
+	a := []string{"--again"}
+	if mode == "wall" {
+		a = append(a, "--wall")
+	}
+	quitting = true
+	exec.Command(exe, a...).Start()
+	call("DestroyWindow", hwnd)
+}
+
+/* ---------- Раз на секунду: чи не закрите місто іншим вікном, чи працює господар ---------- */
+func tick() {
+	watchdog()
+	if fresh != "" && mode == "wall" {
+		restart()
+		return
+	}
+	if mode == "wall" {
+		if attached && (call("GetParent", hwnd) == 0 || placed != target().r) { // змінилися монітори чи робочий стіл
+			detach()
+			setMode("wall")
+		}
+		f, hide := call("GetForegroundWindow"), false
+		if f != 0 && f != hwnd {
+			var c [64]uint16
+			call("GetClassNameW", f, uintptr(unsafe.Pointer(&c)), 64)
+			n := windows.UTF16ToString(c[:])
+			if n != "Progman" && n != "WorkerW" && n != "Shell_TrayWnd" {
+				t := target()
+				var r rect
+				call("GetWindowRect", f, uintptr(unsafe.Pointer(&r)))
+				hide = r.L <= t.work.L+8 && r.T <= t.work.T+8 && r.R >= t.work.R-8 && r.B >= t.work.B-8
+			} else if n == "Shell_TrayWnd" {
+				hide = paused
+			}
+		}
+		pause(hide)
+	} else {
+		pause(call("IsIconic", hwnd) != 0)
+	}
+	li := struct{ Size, Time uint32 }{Size: 8}
+	call("GetLastInputInfo", uintptr(unsafe.Pointer(&li)))
+	now, _, _ := k32.NewProc("GetTickCount").Call()
+	b := 0
+	if uint32(now)-li.Time < 120000 {
+		b = 1
+	}
+	if b != busy && ready {
+		busy = b
+		send("idle", b == 1)
+	}
+}
+
+func proc(h, msg, wp, lp uintptr) uintptr {
+	switch {
+	case msg == wmRun:
+		mu.Lock()
+		q := queue
+		queue = nil
+		mu.Unlock()
+		for _, f := range q {
+			f()
+		}
+		return 0
+	case msg == wmTray:
+		if lp == 0x205 || lp == 0x7B {
+			menu()
+		} else if lp == 0x203 || lp == 0x202 {
+			if mode == "wall" {
+				setMode("play")
+			} else {
+				call("SetForegroundWindow", hwnd)
+			}
+		}
+		return 0
+	case msg == wmShow:
+		setMode("play")
+		return 0
+	case msg == 0x312: // Ctrl+Alt+G
+		if mode == "wall" {
+			setMode("play")
+		} else {
+			setMode("wall")
+		}
+		return 0
+	case msg == 0x113:
+		tick()
+		return 0
+	case msg == 0x5:
+		if embedded {
+			cr.Resize()
+		}
+		return 0
+	case msg == 0x3:
+		if embedded {
+			cr.NotifyParentWindowPositionChanged()
+		}
+	case msg == 0x7:
+		if embedded && mode != "wall" {
+			cr.Focus()
+		}
+	case msg == 0x7E: // змінилися монітори
+		if mode != "wall" {
+			ui(func() { setMode(mode) })
+		}
+	case msg == 0x10: // Alt+F4 повертає місто на стіл, а не закриває
+		if mode != "wall" {
+			setMode("wall")
+		}
+		return 0
+	case msg == 0x2:
+		tray(2, "", "")
+		call("SystemParametersInfoW", 20, 0, 0, 2)
+		if !quitting { // Провідник перезапустився й забрав вікно з собою: відкритися знову
+			if exe, e := os.Executable(); e == nil {
+				exec.Command(exe, "--wall", "--again").Start()
+			}
+		}
+		call("PostQuitMessage", 0)
+		return 0
+	case taskbarMsg != 0 && msg == taskbarMsg: // Провідник перезапустився
+		tray(0, "", "")
+		if mode == "wall" {
+			attached = false
+			attach()
+		}
+		return 0
+	}
+	return call("DefWindowProcW", h, msg, wp, lp)
+}
+
+type wndClass struct {
+	Size, Style               uint32
+	Proc                      uintptr
+	ClsExtra, WndExtra        int32
+	Inst, Icon, Cursor, Brush uintptr
+	Menu, Name                uintptr
+	IconSm                    uintptr
+}
+
+func unpack() string { // розкласти файли сторінки поруч із налаштуваннями
+	out := filepath.Join(dir, "web")
+	fs.WalkDir(web, "web", func(p string, d fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		t := filepath.Join(dir, filepath.FromSlash(p))
+		if d.IsDir() {
+			return os.MkdirAll(t, 0o755)
+		}
+		b, _ := web.ReadFile(p)
+		return os.WriteFile(t, b, 0o644)
+	})
+	return out
+}
+
+// вікно вже запущеної програми: окреме або вкладене в робочий стіл
+func running() uintptr {
+	if w := call("FindWindowExW", 0, 0, ptr(class), 0); w != 0 {
+		return w
+	}
+	if w := call("FindWindowExW", call("FindWindowW", ptr("Progman"), 0), 0, ptr(class), 0); w != 0 {
+		return w
+	}
+	for q := call("FindWindowExW", 0, 0, ptr("WorkerW"), 0); q != 0; q = call("FindWindowExW", 0, q, ptr("WorkerW"), 0) {
+		if w := call("FindWindowExW", q, 0, ptr(class), 0); w != 0 {
+			return w
+		}
+	}
+	return 0
+}
+func fail(s string) { call("MessageBoxW", 0, ptr(s), ptr(name), 0x10); os.Exit(1) }
+
+func openPage(page string) {
+	if !cr.Embed(hwnd) || cr.GetController() == nil {
+		fail("Для програми потрібен Microsoft Edge WebView2. У Windows 11 він є від початку; якщо його видалено, встанови WebView2 Runtime із сайту Microsoft.")
+	}
+	embedded = true
+	if s, e := cr.GetSettings(); e == nil {
+		s.PutAreDefaultContextMenusEnabled(false)
+		s.PutAreDevToolsEnabled(false)
+		s.PutIsStatusBarEnabled(false)
+		s.PutIsZoomControlEnabled(false)
+		s.PutAreBrowserAcceleratorKeysEnabled(false)
+	}
+	cr.SetBackgroundColour(0x26, 0x33, 0x2f, 255)
+	v3 := cr.GetICoreWebView2_3()
+	if v3 == nil {
+		fail("Онови Microsoft Edge WebView2: ця версія застаріла.")
+	}
+	if e := v3.SetVirtualHostNameToFolderMapping(host, page, edge.COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS); e != nil {
+		logf("mapping: %v", e)
+	}
+	cr.Init(bridge)
+	cr.Resize()
+	cr.Navigate("https://" + host + "/index.html")
+}
+
+func main() {
+	runtime.LockOSThread()
+	call("SetProcessDpiAwarenessContext", ^uintptr(3))
+	args := strings.Join(os.Args[1:], " ")
+	wall := strings.Contains(args, "--wall")
+	if strings.Contains(args, "--again") {
+		time.Sleep(4 * time.Second)
+	}
+	if _, e := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr("LiveCity.Single")); e == windows.ERROR_ALREADY_EXISTS {
+		if w := running(); w != 0 && !wall {
+			call("AllowSetForegroundWindow", ^uintptr(0))
+			call("PostMessageW", w, wmShow, 0, 0)
+		}
+		return
+	}
+	for i := 0; wall && os.Getenv("LIVECITY_TEST") == "" && i < 90 && (call("FindWindowW", ptr("Progman"), 0) == 0 || call("FindWindowW", ptr("Shell_TrayWnd"), 0) == 0); i++ {
+		time.Sleep(time.Second) // під час входу в Windows робочий стіл з’являється не одразу
+	}
+	os.MkdirAll(dir, 0o755)
+	os.Remove(filepath.Join(dir, "log.txt"))
+	if b, e := os.ReadFile(filepath.Join(dir, "config.json")); e == nil {
+		json.Unmarshal(b, &conf)
+	}
+	page := unpack()
+	inst, _, _ := k32.NewProc("GetModuleHandleW").Call(0)
+	icon = call("LoadImageW", inst, 2, 1, 0, 0, 0x40)
+	c := wndClass{Proc: syscall.NewCallback(proc), Inst: inst, Icon: icon, IconSm: icon, Cursor: call("LoadCursorW", 0, 32512), Name: ptr(class)}
+	c.Size = uint32(unsafe.Sizeof(c))
+	br, _, _ := windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateSolidBrush").Call(0x2f3326)
+	c.Brush = br
+	call("RegisterClassExW", uintptr(unsafe.Pointer(&c)))
+	m := target()
+	hwnd = call("CreateWindowExW", 0, ptr(class), ptr(name), wsPopup|0x02000000, uintptr(m.r.L), uintptr(m.r.T), uintptr(m.r.R-m.r.L), uintptr(m.r.B-m.r.T), 0, 0, inst, 0)
+	if hwnd == 0 {
+		fail("Не вдалося створити вікно.")
+	}
+	taskbarMsg = call("RegisterWindowMessageW", ptr("TaskbarCreated"))
+	cr = edge.NewChromium()
+	cr.SetErrorCallback(func(e error) { logf("webview: %v", e) })
+	cr.DataPath = filepath.Join(dir, "browser")
+	cr.AdditionalBrowserArgs = []string{"--disable-features=CalculateNativeWinOcclusion,msSmartScreenProtection", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"}
+	cr.MessageCallback = message
+	cr.NavigationCompletedCallback = func(_ *edge.ICoreWebView2, _ *edge.ICoreWebView2NavigationCompletedEventArgs) { ui(wake) }
+	cr.ProcessFailedCallback = func(_ *edge.ICoreWebView2, _ *edge.ICoreWebView2ProcessFailedEventArgs) {
+		logf("процес сторінки впав, відкриваю знову")
+		ready = false
+		ui(func() { cr.Navigate("https://" + host + "/index.html") })
+	}
+	if wall { // вікно вже видно, коли народжується сторінка, інакше вона вважає себе схованою
+		setMode("wall")
+	} else {
+		setMode("watch")
+	}
+	if os.Getenv("LIVECITY_TEST") == "" { // без сторінки: лише перевірити вікно й значок
+		openPage(page)
+		wake()
+	}
+	tray(0, "", "")
+	if call("RegisterHotKey", hwnd, 1, 1|2|0x4000, 'G') == 0 {
+		logf("Ctrl+Alt+G зайняте")
+	}
+	call("SetTimer", hwnd, 1, 1000, 0)
+	if !wall {
+		balloon(name, "Ctrl+Alt+G кладе місто на робочий стіл і повертає назад. Решта в меню цього значка.")
+	}
+	if version != "0" && os.Getenv("LIVECITY_NOUPDATE") == "" {
+		go func() {
+			if exe, e := os.Executable(); e == nil {
+				os.Remove(exe + ".old")
+			}
+			for time.Sleep(20 * time.Second); ; time.Sleep(3 * time.Hour) {
+				update(false)
+			}
+		}()
+	}
+	var msg struct {
+		Wnd  uintptr
+		Msg  uint32
+		W, L uintptr
+		Time uint32
+		X, Y int32
+		_    uint32
+	}
+	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&msg)), 0, 0, 0)) > 0 {
+		call("TranslateMessage", uintptr(unsafe.Pointer(&msg)))
+		call("DispatchMessageW", uintptr(unsafe.Pointer(&msg)))
+	}
+}

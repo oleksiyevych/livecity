@@ -1,0 +1,82 @@
+// Рух: машини їдуть смугами, тримають відстань, слухають світлофорів, пропускають пішоходів. Автобус зупиняється, пожежна їде з мигалкою.
+import * as K from './kit.js';
+import {THREE, scene, TAU, clamp} from './kit.js';
+import * as CT from './city.js';
+import * as WN from './winter.js';
+import * as P from './people.js';
+import {RX, RY, zebras} from './nav.js';
+
+const XL = [[14.5, 1, 0], [11.5, -1, 0], [52.9, 1, 1], [55.6, 1, 1], [50.1, -1, 1], [47.4, -1, 1], [94.5, 1, 2], [91.5, -1, 2]].map(([c, d, r]) => ({ax: 'x', c, d, r}));
+const YL = [[9.5, 1, 0], [12.5, -1, 0], [59.5, 1, 1], [62.3, -1, 1], [105.5, 1, 2], [108.5, -1, 2]].map(([c, d, r]) => ({ax: 'y', c, d, r}));
+const LANES = [...XL, ...YL], E0 = -25, E1 = 121, rnd = (a, b) => a + Math.random() * (b - a), one = a => a[Math.floor(Math.random() * a.length)];
+export const cars = []; export let hold = {}; export const siren = {on: null};
+
+/* ---------- Світлофори ---------- */
+const G1 = 10, R1 = 2.4, CYC = (G1 + R1) * 2; let T = 0;
+const phase = (i, j) => { const q = (T + i * 5 + j * 8) % CYC; return q < G1 ? ['x', q] : q < G1 + R1 ? ['', 0] : q < G1 * 2 + R1 ? ['y', q - G1 - R1] : ['', 0]; };
+export const go = (ax, i, j) => { if (siren.on && siren.on.node && siren.on.node[0] === i && siren.on.node[1] === j) return siren.on.ax === ax; const [a, q] = phase(i, j); return a === ax && q < G1 - .6; };
+export const walkOK = k => { const z = zebras[k - 1], [a, q] = phase(z.i, z.j); if (siren.on && z.j === 1 && z.ax === 'y') return false; return a === z.ax && q < G1 - z.len / 2.1; }; // 'x' на зебрі: люди йдуть уздовж x
+let lampsM; function signals() {
+  if (!lampsM) { const g = new THREE.BoxGeometry(.26, .26, .26); lampsM = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial(), CT.signals.length * 6); lampsM.frustumCulled = false; lampsM.layers.set(1); const o = new THREE.Object3D(); CT.signals.forEach(([x, y], n) => { for (let f = 0; f < 2; f++) for (let i = 0; i < 3; i++) { o.position.set(x + (f ? .2 : 0), 3.45 - i * .35, y + (f ? 0 : .2)); o.scale.set(f ? .3 : 1, 1, f ? 1 : .3); o.updateMatrix(); lampsM.setMatrixAt(n * 6 + f * 3 + i, o.matrix); } }); scene.add(lampsM); }
+  const c = new THREE.Color(), pw = K.env.power; CT.signals.forEach(([x, y], n) => { const i = RX.reduce((b, [a, e], k) => Math.abs((a + e) / 2 - x) < Math.abs((RX[b][0] + RX[b][1]) / 2 - x) ? k : b, 0), j = RY.reduce((b, [a, e], k) => Math.abs((a + e) / 2 - y) < Math.abs((RY[b][0] + RY[b][1]) / 2 - y) ? k : b, 0), [a, q] = phase(i, j); for (let f = 0; f < 2; f++) { const g = a === (f ? 'x' : 'y'), am = g && q > G1 - 1.6; [!g, am, g && !am].forEach((on, k) => lampsM.setColorAt(n * 6 + f * 3 + k, c.set(on && pw > .5 ? ['#ff5240', '#ffc23e', '#5fe07a'][k] : ['#4a2622', '#4a3c20', '#22402c'][k]))); } }); lampsM.instanceColor.needsUpdate = true;
+}
+
+/* ---------- Відрізки шляху ---------- */
+const angOf = l => l.ax === 'x' ? (l.d > 0 ? 0 : Math.PI) : l.d > 0 ? Math.PI / 2 : -Math.PI / 2;
+const line = (l, a, b, node) => { const len = Math.abs(b - a), ang = angOf(l); return {len, lane: l, node, at: s => l.ax === 'x' ? [a + l.d * s, l.c, ang] : [l.c, a + l.d * s, ang]}; };
+const curve = (p0, a0, p1, a1, to) => { const d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), k = d * .5, c0 = [p0[0] + Math.cos(a0) * k, p0[1] + Math.sin(a0) * k], c1 = [p1[0] - Math.cos(a1) * k, p1[1] - Math.sin(a1) * k], pt = q => { const u = 1 - q; return [0, 1].map(i => u * u * u * p0[i] + 3 * u * u * q * c0[i] + 3 * u * q * q * c1[i] + q * q * q * p1[i]); }, tab = [0]; let o = p0; for (let i = 1; i <= 16; i++) { const n = pt(i / 16); tab.push(tab[i - 1] + Math.hypot(n[0] - o[0], n[1] - o[1])); o = n; } const len = tab[16]; return {len, turn: 1, to, at: s => { let i = 1; while (i < 16 && tab[i] < s) i++; const q = clamp((i - 1 + (s - tab[i - 1]) / (tab[i] - tab[i - 1] || 1)) / 16, 0, 1), a = pt(q), b = pt(Math.min(1, q + .02)), z = pt(Math.max(0, q - .02)); return [a[0], a[1], Math.atan2(b[1] - z[1], b[0] - z[0])]; }}; };
+const crossOf = l => l.ax === 'x' ? RX : RY; // дороги, які перетинає смуга
+function ahead(l, u) { const c = crossOf(l); if (l.d > 0) { for (let i = 0; i < c.length; i++) if (c[i][0] > u + .1) return i; } else for (let i = c.length - 1; i >= 0; i--) if (c[i][1] < u - .1) return i; return -1; }
+function runTo(l, u) { const i = ahead(l, u), c = crossOf(l); if (i < 0) return {...line(l, u, l.d > 0 ? E1 : E0), last: 1}; return line(l, u, l.d > 0 ? c[i][0] : c[i][1], l.ax === 'x' ? [i, l.r] : [l.r, i]); }
+function nextSeg(car) { // що далі за перехрестям
+  const s = car.seg; if (s.turn) return runTo(s.to, s.to.ax === 'x' ? s.at(s.len)[0] : s.at(s.len)[1]); const l = s.lane, [i, j] = s.node, n = l.ax === 'x' ? i : j, road = crossOf(l)[n], L2 = (l.ax === 'x' ? YL : XL).filter(q => q.r === n), out = l.d > 0 ? road[1] : road[0], x0 = l.ax === 'x' ? [l.d > 0 ? road[0] : road[1], l.c] : [l.c, l.d > 0 ? road[0] : road[1]];
+  const right = l.ax === 'x' ? l.d : -l.d, inner = [52.9, 50.1].includes(l.c), outer = [55.6, 47.4].includes(l.c), r = car.straight ? .5 : Math.random(); let dir = r < .24 && !inner ? 'R' : r > .84 && !outer ? 'L' : 'S';
+  if (dir !== 'S') { const want = dir === 'R' ? right : -right, c = L2.filter(q => q.d === want), t = c.length > 1 ? c.find(q => (dir === 'R') === [55.6, 47.4].includes(q.c)) : c[0]; if (t) { const cr = crossOf(t)[l.r], e = t.d > 0 ? cr[1] : cr[0], p1 = t.ax === 'x' ? [e, t.c] : [t.c, e]; return {...curve(x0, angOf(l), p1, angOf(t), t), left: dir === 'L', from: l, node: s.node}; } }
+  const a = l.d > 0 ? road[0] : road[1]; return {...line(l, a, out), box: 1, node0: s.node, cont: l, from: l}; }
+const follow = s => s.box ? runTo(s.lane, s.lane.d > 0 ? crossOf(s.lane)[s.lane.ax === 'x' ? s.node0[0] : s.node0[1]][1] + .2 : crossOf(s.lane)[s.lane.ax === 'x' ? s.node0[0] : s.node0[1]][0] - .2) : null;
+
+/* ---------- Машини ---------- */
+const PAINT = ['#a4493a', '#e8e4d8', '#33586b', '#4b5257', '#c9ccc8', '#5f7a55', '#c29b4a', '#2f3b45', '#8fa9ac', '#d9674a']; let ids = 0; const pool = {};
+export function dyn(g) { g.traverse(o => { if (o.isMesh) o.layers.set(1); o.castShadow = false; }); return g; }
+function body(kind) { const free = (pool[kind] || []).pop(); if (free) { free.visible = true; return free; } const g = kind === 'bus' ? CT.bus('#3f7f86') : kind === 'fire' ? WN.engine(CT.wheel) : kind === 'taxi' ? CT.vehicle('sedan', '#e2b33a', {taxi: 1}) : kind === 'police' ? CT.vehicle('sedan', '#eef0ee', {police: 1}) : kind === 'van' ? CT.vehicle('van', one(['#d8a640', '#efece2', '#8fa9ac']), {stripe: one(['#7a4636', '#2f7a5c', '#33586b'])}) : CT.vehicle(kind, one(PAINT)); g.userData.kind = kind; scene.add(dyn(g)); return g; }
+export function spawn(kind, lane, u, o = {}) { const g = body(kind), c = {id: ++ids, kind, g, L: g.userData.L, v: 0, s: 0, max: kind === 'bus' ? 6.2 : kind === 'fire' ? 10 : rnd(6.2, 8.4), seg: runTo(lane, u), next: null, off: 0, wait: 0, x: 0, y: 0, a: 0, ...o}; c.v = c.max * .8; place(c, 0); cars.push(c); return c; }
+export function drop(c) { const i = cars.indexOf(c); if (i < 0) return; cars.splice(i, 1); c.gone = true; if (c.own) return c.g.removeFromParent(); c.g.visible = false; (pool[c.kind] ||= []).push(c.g); }
+const place = (c, dt) => { const [x, y, a] = c.seg.at(c.s); c.off += ((c.offTo || 0) - c.off) * Math.min(1, dt * 2.5); c.x = x - Math.sin(a) * c.off; c.y = y + Math.cos(a) * c.off; c.a = a; };
+const peek = (c, d) => { let s = c.s + d, q = c.seg; if (s <= q.len) return q.at(s); s -= q.len; c.next ||= pickNext(c); if (!c.next) return null; if (s <= c.next.len) return c.next.at(s); return null; };
+const pickNext = c => c.seg.last ? null : c.seg.box ? follow(c.seg) : nextSeg(c);
+const near2 = (ax, ay, bx, by, r) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy < r * r; };
+export const count = {want: 18};
+const busy = (l, u, r = 9) => cars.some(c => near2(c.x, c.y, l.ax === 'x' ? u : l.c, l.ax === 'x' ? l.c : u, r));
+let spawnAt = 0, busAt = 12;
+export function seed(n) { for (let i = 0; i < n * 4 && cars.length < n; i++) { const l = one(LANES), u = rnd(-20, 116), c = crossOf(l); if (c.some(([a, b]) => u > a - 5 && u < b + 5) || busy(l, u, 8)) continue; spawn(one(KINDS), l, u); } }
+const KINDS = ['sedan', 'sedan', 'hatch', 'hatch', 'suv', 'suv', 'van', 'taxi', 'sedan', 'police'];
+export const hooks = {bus: null, honk: null};
+
+export function step(dt, walkers) { // walkers: люди на проїзній частині
+  T += dt; if ((spawnAt -= dt) < 0) { spawnAt = rnd(.5, 1.6); if (cars.filter(c => !c.free).length < count.want) { const l = one([...LANES, ...XL.slice(2, 6), ...XL.slice(2, 6)]), u = l.d > 0 ? E0 : E1; if (!busy(l, u, 10)) spawn(one(KINDS), l, u); } }
+  if ((busAt -= dt) < 0) { busAt = rnd(55, 85); if (!busy(XL[3], E0, 14) && !cars.some(c => c.kind === 'bus')) spawn('bus', XL[3], E0, {straight: 1, stop: 39.9}); }
+  for (const c of [...cars]) { if (c.free) continue; if (c.freeze) { c.v = 0; continue; }
+    let lim = c.max, why = null; const look = 3.5 + c.v * 1.15, sir = siren.on && c !== siren.on ? siren.on : null; c.offTo = sir ? .95 : c.kind === 'fire' && c.sir ? -1.5 : 0; if (c.seg.turn) lim = Math.min(lim, 4.6);
+    // стоп-лінія
+    if (c.seg.node && !c.seg.turn) { const d = c.seg.len - c.s - 3.9 - c.L; if (d > -1 && d < look + 5 && !go(c.seg.lane.ax, ...c.seg.node) && !c.sir) { lim = Math.min(lim, Math.max(0, d) * 1.1); why = 'red'; } if (d < 14 && c.next?.turn) lim = Math.min(lim, 5); }
+    // зупинка автобуса
+    if (c.stop && c.seg.lane.ax === 'x') { const d = c.stop - c.x; if (d < .25 && d > -2) { lim = 0; c.dwell = (c.dwell || 0) + dt; if (!c.told) { c.told = 1; hooks.bus?.(c); } if (c.dwell > 7) { c.stop = 0; } } else if (d > 0) lim = Math.min(lim, .5 + d * .8); }
+    if (c.goal != null) { const d = (c.goal - c.x) * (c.seg.lane?.d || 1); if (d < .4) { lim = 0; if (!c.there) { c.there = 1; c.onThere?.(); } } else lim = Math.min(lim, .6 + d * .9); }
+    // хто попереду
+    let gap = 99, ob = null; for (let d = c.L + .7; d < c.L + look + 2 && gap > 90; d += 1.1) { const p = peek(c, d); if (!p) break; const px = p[0] - Math.sin(p[2]) * c.off, py = p[1] + Math.cos(p[2]) * c.off;
+      if (!(c.sir && !c.goalNear)) for (const o of cars) { if (o === c || o.air) continue; const h = o.L - .9; if (near2(px, py, o.x + Math.cos(o.a) * h, o.y + Math.sin(o.a) * h, 1.85) || near2(px, py, o.x - Math.cos(o.a) * h, o.y - Math.sin(o.a) * h, 1.85) || (h > 3 && near2(px, py, o.x, o.y, 1.9))) { gap = d - c.L; ob = o; break; } }
+      if (gap > 90) for (const w of walkers) if (near2(px, py, w.x, w.y, 1.55)) { gap = d - c.L - .5; ob = w; break; } }
+    if (ob && !ob.L && c.wait > (c.sir ? 2.5 : 14)) { c.pass = 2.2; c.wait = 0; } if (c.pass > 0) { c.pass -= dt; if (ob && !ob.L) gap = 99; } if (ob && c.ghost > 0 && ob.L) { gap = 99; } if (c.ghost > 0) c.ghost -= dt;
+    if (gap < 90) { const f = Math.max(0, gap - 1.5) * 1.5; if (f < lim) { lim = f; why = 'gap'; } }
+    // ліворуч: пропустити зустрічних
+    if (c.next?.left && c.seg.len - c.s < 5 + c.L && !c.sir) for (const o of cars) { if (o.free || !o.seg.lane || o.seg.lane.ax !== c.seg.lane?.ax || o.seg.lane.d === c.seg.lane.d || o.v < 1) continue; const dd = c.seg.lane.ax === 'x' ? (o.x - c.x) * c.seg.lane.d : (o.y - c.y) * c.seg.lane.d, la = c.seg.lane.ax === 'x' ? Math.abs(o.y - c.y) : Math.abs(o.x - c.x); if (la < 12 && dd > 2 && dd < 24) { lim = Math.min(lim, 0); why = 'yield'; } }
+    c.v += clamp(lim - c.v, -15 * dt, 4.6 * dt); if (c.v < .04) c.v = 0; c.ob = ob;
+    if (c.v < .25 && why === 'gap') { c.wait += dt; if (c.wait > 3.5 && ob && !ob.L && !c.honked) { c.honked = 1; hooks.honk?.(c, ob); } if (c.wait > (ob?.L && !ob.free ? 5 + c.id % 4 : 1e9) && !(ob.v < .1 && ob.why === 'red')) { c.ghost = 1.6; c.wait = 0; } } else if (c.v > 1) { c.wait = 0; c.honked = 0; } else if (why === 'yield' && (c.wait += dt) > 9) { c.next = null; c.wait = 0; } c.why = why;
+    c.s += c.v * dt; if (c.s >= c.seg.len) { const n = c.next || pickNext(c); if (!n) { drop(c); if (c.sir) siren.on = null; c.onGone?.(); continue; } c.s -= c.seg.len; c.seg = n; c.next = null; if (n.node) c.node = n.node; if (c.sir) { c.node = n.node || c.node; c.ax = (n.lane || n.to).ax; } }
+    place(c, dt); }
+  signals();
+}
+export function draw(clock) { for (const c of cars) { const g = c.g; g.position.set(c.x, (c.v > .5 ? Math.sin(clock * 21 + c.id) * .012 : 0), c.y); g.rotation.y = -c.a; if (c.air) continue; P.shadeCar(c.x, c.y, c.a, c.L, c.kind === 'bus' ? 2.6 : 2.1); if (K.env.n > .02 && !c.dark) P.beam(c.x + Math.cos(c.a) * (c.L + 3.2), c.y + Math.sin(c.a) * (c.L + 3.2), c.a); if (c.g.userData.blue) c.g.userData.blue.forEach((m, i) => m.visible = !c.sir || Math.floor(clock * 5 + i) % 2 === 0); } }
+/* Пожежна на виклик: проспектом до потрібного x */
+export function fireTruck(x, onThere, dirX = Math.random() < .5 ? 1 : -1) { const l = dirX > 0 ? XL[2] : XL[4], c = spawn('fire', l, dirX > 0 ? E0 : E1, {straight: 1, sir: 1, goal: x, onThere}); siren.on = c; c.node = c.seg.node; c.ax = 'x'; return c; }
+export { XL, YL };

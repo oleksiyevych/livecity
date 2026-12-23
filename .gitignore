@@ -1,0 +1,5 @@
+__pycache__/
+app/vendor_src/
+app/web/
+app/*.exe
+app/*.syso

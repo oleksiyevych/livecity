@@ -1,0 +1,57 @@
+name: Програма
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: {group: build}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs: {version: '${{ steps.v.outputs.version }}', fresh: '${{ steps.v.outputs.fresh }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: app/go.mod, cache: false}
+      - id: v
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          v=$(cat version.txt); echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo fresh=false; else echo fresh=true; fi >> "$GITHUB_OUTPUT"
+      - run: VERSION=0.0.1 bash tools/build_app.sh && mkdir -p out && mv app/LiveCity.exe out/LiveCityOld.exe
+      - run: VERSION=$(cat version.txt) bash tools/build_app.sh && mv app/LiveCity.exe out/
+      - uses: actions/upload-artifact@v4
+        with: {name: exe, path: out}
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: exe, path: out}
+      - shell: pwsh
+        timeout-minutes: 15
+        run: ./tools/win_test.ps1 -Exe (Resolve-Path out/LiveCity.exe)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: shots}
+  release:
+    needs: [build, windows]
+    if: needs.build.outputs.fresh == 'true'
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: exe, path: out}
+      - env: {GH_TOKEN: '${{ github.token }}', V: 'v${{ needs.build.outputs.version }}'}
+        run: gh release create "$V" out/LiveCity.exe --target "$GITHUB_SHA" --title "Живе місто ${V#v}" --notes-file CHANGES.md
+  update:
+    needs: [build, release]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: exe, path: out}
+      - shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/win_test.ps1 -Exe (Resolve-Path out/LiveCityOld.exe) -Update -Want '${{ needs.build.outputs.version }}'

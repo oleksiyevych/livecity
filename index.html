@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Живе місто</title>
+<meta name="claude:search" content="Живе піксельне місто на весь екран, вигляд збоку-зверху: торговий центр, проспект із машинами, парк, квартири в розрізі. Жителі самі працюють, купують каву, дружать і потрапляють у випадкові події. Можна спостерігати й давати завдання або грати за власного персонажа. Isometric pixel art living city simulation, cozy sandbox game, desktop wallpaper.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap">
+<style>
+/* Панелі тримаються піксельної картинки: прямі кути, рамка в 2 точки, тінь без розмиття */
+:root{color-scheme:dark;--bg:#26332f;--deep:#1a2422;--ink:#e9ecd9;--mute:#b3bfa8;--line:#4b5b53;--gold:#dcb14a;--wood:#2c1d14;--drop:#141c1a;--red:#d9674a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#5d6166;color:var(--ink);font:400 16px/1.45 Onest,system-ui,sans-serif;overflow:hidden;user-select:none}
+button,textarea,input{font:inherit;color:inherit}
+button{border:0;border-radius:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.box{background:var(--bg);border:2px solid var(--ink);box-shadow:4px 4px 0 var(--drop)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+
+<style>
+#world,#over{position:fixed;left:0;top:0}
+#world{touch-action:none;cursor:grab}#world:active{cursor:grabbing}body.play #world{cursor:default}#over{pointer-events:none}
+#wait{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--bg);font-size:18px;z-index:9;transition:opacity .5s}
+#wait.off{opacity:0;pointer-events:none}
+#head{position:fixed;left:18px;top:18px;display:grid;gap:12px;justify-items:start;width:min(330px,calc(100vw - 36px));pointer-events:none}
+#time{padding:9px 18px 11px}
+#head h1{margin:0;font-size:38px;line-height:1.05;font-weight:600;font-variant-numeric:tabular-nums}
+#head p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+#mode{display:flex;padding:4px;pointer-events:auto}
+#mode button{min-height:42px;padding:0 15px;font-weight:500}#mode button:hover{background:var(--line)}#mode button[aria-pressed=true]{background:var(--gold);color:var(--wood)}
+#quest{padding:10px 14px;font-size:15px;line-height:1.4;border-color:var(--gold)}
+</style>
+<canvas id="world" aria-label="Місто: торговий центр, вулиці, парк, квартири й жителі"></canvas>
+<canvas id="over" aria-hidden="true"></canvas>
+<div id="head">
+  <div id="time" class="box"><h1 id="now">09:00</h1><p id="sky">Ранок</p></div>
+  <div id="mode" class="box" role="group" aria-label="Роль"><button id="watch" aria-pressed="true">Спостерігаю</button><button id="playme" aria-pressed="false">Граю за себе</button></div>
+  <div id="quest" class="box" hidden></div>
+</div>
+
+<style>
+#more{display:none;position:fixed;right:10px;top:10px;min-height:46px;padding:0 16px;font-weight:500}
+#tools{position:fixed;right:20px;top:18px;display:flex;flex-wrap:wrap;justify-content:flex-end;padding:4px;max-width:calc(100vw - 400px)}
+#tools button{min-width:42px;min-height:42px;padding:0 13px;font-weight:500}
+#tools button:hover{background:var(--line)}#tools button[aria-pressed=true]{background:var(--gold);color:var(--wood)}
+#folk{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;padding:6px 8px;max-width:calc(100vw - 40px);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#folk button{display:grid;justify-items:center;gap:3px;width:74px;padding:4px 0 3px;font-size:14px;line-height:1.25;flex:none;white-space:nowrap}
+#folk canvas{width:48px;height:48px;image-rendering:pixelated;outline:2px solid #5c6b62}
+#folk button:hover canvas{outline-color:var(--ink)}#folk [aria-pressed=true]{color:var(--gold)}#folk [aria-pressed=true] canvas{outline-color:var(--gold)}
+#tools,#folk,#mode{transition:opacity .5s}body.calm #tools:not(:focus-within),body.calm #folk:not(:focus-within),body.calm #mode:not(:focus-within){opacity:0;pointer-events:none}
+body.play #folk{display:none}body.wall #head,body.wall #tools,body.wall #more,body.wall #folk,body.wall #hud,body.wall .panel,body.wall #toast{display:none!important}
+#hud{position:fixed;left:18px;right:20px;bottom:18px;display:none;align-items:end;gap:14px;pointer-events:none}body.play #hud{display:flex}
+#needs{padding:11px 14px;display:grid;grid-template-columns:auto 92px;gap:5px 10px;font-size:14px;align-items:center;flex:none}
+#needs b{grid-column:1/-1;font-size:20px;line-height:1.2;font-weight:600}#needs i{display:block;height:9px;background:var(--deep);outline:1px solid var(--line)}#needs i span{display:block;height:100%;background:#7fa552}#needs i.low span{background:var(--red)}
+#acts{flex:1;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;pointer-events:none}
+#acts button{pointer-events:auto;min-height:46px;padding:6px 16px 6px 8px;display:flex;align-items:center;gap:10px;font-weight:500;text-align:start}#acts button:hover{background:#33443e}#acts button:disabled{opacity:.75;cursor:default;padding-left:16px}
+#acts kbd{font:600 15px Onest,sans-serif;min-width:28px;height:28px;display:grid;place-items:center;background:var(--gold);color:var(--wood)}
+#tip{padding:9px 14px;font-size:14px;color:var(--mute);max-width:250px}
+@media(max-width:1000px){#tip{display:none}}
+@media(max-width:760px){#head{left:10px;top:10px;width:auto;gap:8px}#time{padding:6px 12px 8px}#head h1{font-size:26px}#mode button{padding:0 11px;font-size:15px}#quest{font-size:14px;max-width:calc(100vw - 20px)}#more{display:block}#tools{right:10px;top:66px;display:none;flex-direction:column;align-items:stretch;max-width:none;z-index:2}#tools.open{display:flex}#tools button{padding:0 16px;text-align:start}#in,#out{display:none}#folk{bottom:10px;max-width:calc(100vw - 20px)}#folk button{width:66px}#hud{left:10px;right:10px;bottom:10px;flex-direction:column-reverse;align-items:stretch;gap:10px}#needs{grid-template-columns:repeat(5,1fr);gap:3px 8px;font-size:13px;padding:8px 10px}#needs b{font-size:16px}#needs span.l{grid-row:2}#needs i{grid-row:3}}
+</style>
+<button id="more" class="box" aria-expanded="false" aria-controls="tools">Меню</button>
+<div id="tools" class="box" role="toolbar" aria-label="Керування містом">
+  <button id="pause">Пауза</button><button id="paper" aria-pressed="false">Новини</button><button id="jobs" aria-pressed="false">Завдання</button><button id="floors" aria-pressed="false">Поверхи</button><button id="events" aria-pressed="false">Події</button><button id="diary" aria-pressed="false">Щоденник</button><button id="set" aria-pressed="false">Налаштування</button>
+  <button id="out" aria-label="Віддалити">−</button><button id="in" aria-label="Наблизити">+</button><button id="all">Усе місто</button><button id="desk" hidden>На робочий стіл</button>
+</div>
+<nav id="folk" class="box" aria-label="Жителі"></nav>
+<div id="hud"><div id="needs" class="box"></div><div id="acts"></div><div id="tip" class="box">WASD або стрілки: іти. Shift: бігти. Клік: піти туди. E: дія поруч. Коліщатко: ближче й далі.</div></div>
+
+<style>
+.panel{position:fixed;right:20px;top:86px;width:min(364px,calc(100vw - 24px));max-height:calc(100% - 214px);overflow:auto;padding:20px 22px 24px;scrollbar-color:var(--line) transparent;user-select:text}
+.panel h2{margin:0;font-size:27px;line-height:1.15;font-weight:600}
+.panel .who{margin:3px 0 14px;font-size:15px;color:var(--mute)}
+.panel .mind{margin:0 0 6px;font-size:17px;line-height:1.4}
+.panel .mood{margin:0 0 16px;padding-bottom:16px;border-bottom:1px solid var(--line);font-size:15px;color:var(--mute)}
+.panel h3{margin:18px 0 8px;font-size:16px;font-weight:600;color:var(--gold)}
+label{display:block;font-weight:600;color:var(--gold);margin-bottom:8px}
+textarea,.chat input{display:block;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:0;background:var(--deep)}textarea{min-height:84px;resize:vertical}
+textarea::placeholder,input::placeholder{color:var(--mute);opacity:1}
+.eg{margin:8px 0 16px;display:grid}
+.eg button{padding:8px 0;min-height:38px;text-align:start;line-height:1.35;font-size:15px;color:var(--mute);border-bottom:1px solid var(--line)}.eg button:last-child{border:0}.eg button:hover{color:var(--ink)}
+.do{width:100%;min-height:48px;padding:8px 14px;background:var(--gold);color:var(--wood);font-weight:600;box-shadow:0 3px 0 var(--drop)}.do:hover{background:#e7c163}.do:active{transform:translateY(2px);box-shadow:0 1px 0 var(--drop)}.do:disabled{background:var(--line);color:var(--ink);cursor:default}
+.res{padding:0 0 14px;margin-bottom:16px;border-bottom:1px solid var(--line)}.res h4{margin:0 0 6px;font-size:14px;line-height:1.4;font-weight:400;color:var(--mute)}.res div{white-space:pre-wrap;overflow-wrap:anywhere}
+.res button,.link{margin:8px 16px 0 0;min-height:36px;color:var(--gold);text-decoration:underline;text-underline-offset:4px}
+.panel ul{margin:14px 0 0;padding:0;list-style:none}.panel li{padding:9px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:50px 1fr}.panel li time{color:var(--mute);font-variant-numeric:tabular-nums}
+.x{float:right;width:40px;height:40px;margin:-8px -12px 0 0;font-size:24px;line-height:1}.x:hover{background:var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:6px}.row button{min-height:42px;padding:0 13px;background:var(--deep);border:1px solid var(--line);font-size:15px}.row button:hover{border-color:var(--ink)}.row [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--wood)}.row button:disabled{opacity:.5;cursor:default;border-color:var(--line)}
+.panel input[type=range]{width:100%;height:42px;accent-color:var(--gold)}
+.stack{display:grid;gap:6px;margin-top:4px}.stack button{min-height:44px;padding:9px 13px;background:var(--deep);border:1px solid var(--line);font-size:15px;line-height:1.35;text-align:start}.stack button:hover{border-color:var(--ink)}.stack [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--wood)}
+.chat{display:flex;gap:6px;margin-top:10px}.chat button{flex:none;min-width:46px;background:var(--gold);color:var(--wood);font-weight:600;font-size:18px}.log{margin:10px 0 0;font-size:15px;line-height:1.4}.log p{margin:0 0 6px}.log b{font-weight:600;color:var(--gold)}
+#toast{position:fixed;left:50%;bottom:134px;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:9px 18px;text-align:center;pointer-events:none;z-index:3}#toast:empty{display:none}
+@media(max-width:760px){.panel{right:10px;left:10px;width:auto;top:auto;bottom:112px;max-height:54vh}body.play .panel{bottom:150px;max-height:46vh}}
+</style>
+<section id="card" class="panel box" hidden></section>
+<section id="side" class="panel box" hidden></section>
+<div id="toast" class="box" role="status"></div>
+<div id="wait">Місто прокидається…</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
