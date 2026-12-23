@@ -38,6 +38,7 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 </style>
 <canvas id="world" aria-label="Місто: торговий центр, вулиці, парк, квартири й жителі"></canvas>
 <canvas id="over" aria-hidden="true"></canvas>
+<div id="dim"></div><div id="strip"></div><div id="pill"></div>
 <div id="head">
   <div id="time" class="box"><h1 id="now">09:00</h1><p id="sky">Ранок</p></div>
   <div id="quest" class="box" hidden></div>
@@ -48,12 +49,21 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 #tools{position:fixed;right:calc(14px + var(--ir));top:calc(14px + var(--it));display:flex;flex-wrap:wrap;justify-content:flex-end;padding:3px;max-width:calc(100vw - 260px)}
 #tools button{min-width:30px;min-height:30px;padding:0 10px;font-size:13.5px;font-weight:500}
 #tools button:hover{background:var(--line)}#tools button[aria-pressed=true]{background:var(--gold);color:var(--wood)}
-#folk{position:fixed;left:50%;bottom:calc(14px + var(--ib));transform:translateX(-50%);display:flex;padding:4px 6px;max-width:calc(100vw - 40px);overflow-x:auto;}
+#dock{position:fixed;left:20px;right:20px;bottom:calc(14px + var(--ib));display:grid;grid-template-columns:100%;justify-items:center;pointer-events:none}#dock>*{pointer-events:auto}
+#folk{display:flex;padding:4px 6px;max-width:100%;overflow-x:auto}
+/* Маленькі ручки, що складають рядок угорі й жителів унизу */
+.fold{display:grid;place-items:center;min-width:34px;height:20px;padding:0 9px;font-size:12px;font-weight:500;line-height:1;color:var(--mute)}.fold:hover,.fold.hov{color:var(--gold)}.fold::before{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+#ffold{margin-bottom:-2px;background:var(--bg);border-bottom-color:var(--bg);box-shadow:none;position:relative}body.nofolk #folk{display:none}body.nofolk #ffold{margin:0;border-color:var(--ink);height:24px;box-shadow:3px 3px 0 var(--drop);grid-auto-flow:column;gap:8px}body.nofolk #ffold::before{transform:translateY(2px) rotate(-135deg)}body.nofolk #ffold::after{content:'Жителі'}
+#tools #tfold{min-width:28px;height:30px;padding:0}#tools #tfold::before{transform:translateX(-2px) rotate(-45deg)}body.notools #tools button:not(#tfold){display:none}body.notools #tools #tfold{grid-auto-flow:column;gap:9px;padding:0 10px;color:var(--ink)}body.notools #tools #tfold::before{transform:translateX(2px) rotate(135deg)}body.notools #tools #tfold::after{content:'Меню'}
 #folk button{display:grid;justify-items:center;gap:2px;width:56px;padding:3px 0 2px;font-size:12px;line-height:1.25;flex:none;white-space:nowrap}
 #folk canvas{width:36px;height:36px;image-rendering:pixelated;outline:2px solid #5c6b62}
 #folk button:hover canvas{outline-color:var(--ink)}#folk [aria-pressed=true]{color:var(--gold)}#folk [aria-pressed=true] canvas{outline-color:var(--gold)}
-#tools,#folk{transition:opacity .5s}body.calm #tools:not(:focus-within),body.calm #folk:not(:focus-within){opacity:0;pointer-events:none}
-body.play #folk{display:none}#head{left:calc(14px + var(--il));top:calc(14px + var(--it))}body.wall #head{left:auto;right:calc(24px + var(--ir) + var(--tw,0px));width:auto}body.wall.calm #head{right:calc(14px + var(--ir))}/* ліворуч на столі лежать значки */
+#tools,#dock{transition:opacity .5s}body.calm #tools:not(:focus-within),body.calm #dock:not(:focus-within){opacity:0;pointer-events:none}body.calm #dock:not(:focus-within)>*{pointer-events:none}
+body.play #dock{display:none}#head{left:calc(14px + var(--il));top:calc(14px + var(--it))}
+/* Робочий стіл: притемнене місто, темна смуга під панеллю завдань і панелька під відкритими програмами */
+#dim{position:fixed;inset:0;background:#080c12;opacity:0;pointer-events:none;transition:opacity .6s}body.dim #dim{opacity:var(--dim,.5);transition-duration:3s}#head{transition:opacity .6s}body.dim #head{opacity:.6}
+#strip{position:fixed;left:0;right:0;bottom:0;height:var(--ib);background:rgb(10 14 18/.84);opacity:0;pointer-events:none;transition:opacity .35s}body.wall.max #strip{opacity:1}
+#pill{position:fixed;background:rgb(10 14 18/.5);border:1px solid rgb(233 236 217/.16);border-radius:9px;opacity:0;pointer-events:none;transition:left .25s,width .25s,opacity .35s}body.wall:not(.max) #pill.on{opacity:1}
 #hud{position:fixed;left:18px;right:20px;bottom:18px;display:none;align-items:end;gap:14px;pointer-events:none}body.play #hud{display:flex}
 #needs{padding:11px 14px;display:grid;grid-template-columns:auto 92px;gap:5px 10px;font-size:14px;align-items:center;flex:none}
 #needs b{grid-column:1/-1;font-size:20px;line-height:1.2;font-weight:600}#needs i{display:block;height:9px;background:var(--deep);outline:1px solid var(--line)}#needs i span{display:block;height:100%;background:#7fa552}#needs i.low span{background:var(--red)}
@@ -62,18 +72,18 @@ body.play #folk{display:none}#head{left:calc(14px + var(--il));top:calc(14px + v
 #acts kbd{font:600 15px Onest,sans-serif;min-width:28px;height:28px;display:grid;place-items:center;background:var(--gold);color:var(--wood)}
 #tip{padding:9px 14px;font-size:14px;color:var(--mute);max-width:250px}
 @media(max-width:1000px){#tip{display:none}}
-@media(max-width:760px){#head{left:10px;top:10px;width:auto;gap:8px}#time{padding:6px 12px 8px}#head h1{font-size:26px}#quest{font-size:14px;max-width:calc(100vw - 20px)}#more{display:block}#tools{right:10px;top:66px;display:none;flex-direction:column;align-items:stretch;max-width:none;z-index:2}#tools.open{display:flex}#tools button{padding:0 16px;text-align:start}#folk{bottom:10px;max-width:calc(100vw - 20px)}#folk button{width:66px}#hud{left:10px;right:10px;bottom:10px;flex-direction:column-reverse;align-items:stretch;gap:10px}#needs{grid-template-columns:repeat(5,1fr);gap:3px 8px;font-size:13px;padding:8px 10px}#needs b{font-size:16px}#needs span.l{grid-row:2}#needs i{grid-row:3}}
+@media(max-width:760px){#head{left:10px;top:10px;width:auto;gap:8px}#time{padding:6px 12px 8px}#head h1{font-size:26px}#quest{font-size:14px;max-width:calc(100vw - 20px)}#more{display:block}#tools{right:10px;top:66px;display:none;flex-direction:column;align-items:stretch;max-width:none;z-index:2}#tools.open{display:flex}#tools button{padding:0 16px;text-align:start}#dock{bottom:10px;left:10px;right:10px}#folk button{width:66px}#hud{left:10px;right:10px;bottom:10px;flex-direction:column-reverse;align-items:stretch;gap:10px}#needs{grid-template-columns:repeat(5,1fr);gap:3px 8px;font-size:13px;padding:8px 10px}#needs b{font-size:16px}#needs span.l{grid-row:2}#needs i{grid-row:3}}
 </style>
 <button id="more" class="box" aria-expanded="false" aria-controls="tools">Меню</button>
 <div id="tools" class="box" role="toolbar" aria-label="Керування містом">
   <button id="talks" aria-pressed="false">Розмови</button><button id="paper" aria-pressed="false">Новини</button><button id="jobs" aria-pressed="false">Завдання</button><button id="city" aria-pressed="false">Місто</button><button id="floors" aria-pressed="false">Поверхи</button><button id="set" aria-pressed="false">Налаштування</button>
-  <button id="all">Усе місто</button><button id="desk" hidden>На робочий стіл</button>
+  <button id="all">Усе місто</button><button id="desk" hidden>На робочий стіл</button><button id="tfold" class="fold"></button>
 </div>
-<nav id="folk" class="box" aria-label="Жителі"></nav>
+<div id="dock"><button id="ffold" class="box fold"></button><nav id="folk" class="box" aria-label="Жителі"></nav></div>
 <div id="hud"><div id="needs" class="box"></div><div id="acts"></div><div id="tip" class="box">WASD або стрілки: іти. Shift: бігти. Клік: піти туди. E: дія поруч. Коліщатко: ближче й далі.</div></div>
 
 <style>
-.panel{position:fixed;right:calc(14px + var(--ir));top:calc(62px + var(--it));width:min(318px,calc(100vw - 24px));max-height:calc(100% - 158px - var(--ib) - var(--it));overflow:auto;padding:14px 16px 18px;user-select:text}
+.panel{position:fixed;right:calc(14px + var(--ir));top:calc(62px + var(--it));width:min(318px,calc(100vw - 24px));max-height:calc(100% - 178px - var(--ib) - var(--it));overflow:auto;padding:14px 16px 18px;user-select:text}
 .panel h2{margin:0;font-size:20px;line-height:1.15;font-weight:600}
 .panel .who{margin:3px 0 10px;font-size:13px;color:var(--mute)}
 .panel .mind{margin:0 0 4px;font-size:15px;line-height:1.4}
@@ -104,7 +114,7 @@ textarea::placeholder,input::placeholder{color:var(--mute);opacity:1}
 .cash{margin:4px 0 2px;font-size:14px}.cash b{font-size:20px;font-weight:600;color:var(--gold)}.line{margin:0 0 2px;font-size:13.5px;line-height:1.4}.bar+.who{margin-top:7px}.part{margin-top:8px;padding:7px 10px;background:var(--deep);border:1px solid var(--line)}.part b{display:block;font-size:12.5px;color:var(--gold)}.stack button:disabled{opacity:.5;cursor:default}
 .stack{display:grid;gap:6px;margin-top:4px}.stack button{min-height:32px;padding:6px 10px;background:var(--deep);border:1px solid var(--line);font-size:13px;line-height:1.35;text-align:start}.stack button:hover{border-color:var(--ink)}.stack [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--wood)}
 .chat{display:flex;gap:6px;margin-top:10px}.chat button{flex:none;min-width:36px;background:var(--gold);color:var(--wood);font-weight:600;font-size:18px}.log{margin:0 0 8px;font-size:13.5px;line-height:1.4}.log:empty{display:none}.log p{width:fit-content;max-width:92%;margin:0 0 5px;padding:5px 9px;background:var(--deep);border:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}.log b{display:block;font-size:12px;font-weight:600;color:var(--gold)}.log p.b,.log p.me{margin-left:auto}.log p.me{background:#3c4f47}.log p.sum,.log p.wait{background:none;border:0;padding:2px 0;color:var(--mute)}#chatlog{max-height:220px;overflow:auto}
-#toast{position:fixed;left:50%;bottom:calc(92px + var(--ib));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:6px 14px;text-align:center;pointer-events:none;z-index:3}#toast:empty{display:none}
+#toast{position:fixed;left:50%;bottom:calc(114px + var(--ib));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:6px 14px;text-align:center;pointer-events:none;z-index:3}#toast:empty{display:none}
 @media(max-width:760px){#tools button,.row button,.do,.stack button,.chips button{min-height:40px}textarea,.chat input{font-size:16px}.panel{right:10px;left:10px;width:auto;top:auto;bottom:112px;max-height:54vh}body.play .panel{bottom:150px;max-height:46vh}}
 </style>
 <section id="card" class="panel box" hidden></section>

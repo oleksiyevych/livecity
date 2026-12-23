@@ -60,7 +60,8 @@ var (
 	queue         []func()
 	dir           = filepath.Join(os.Getenv("LocalAppData"), "LiveCity")
 	conf          struct{ Monitor string }
-	mouseOn       atomic.Int32 // 0 миша не для міста, 1 чекає першого кліку, 2 містом керують
+	mouseOn       atomic.Int32 // 0 миша не для міста, 1 чекає першого кліку, 2 містом керують, 3 місто притемнене: ще й правий клік
+	onWall        atomic.Bool  // режим шпалер, навіть коли місто закрите вікном
 	onDesk        atomic.Bool  // місто лежить на столі й не закрите
 	area          atomic.Value
 	quitting      bool
@@ -252,6 +253,7 @@ func setMode(m string) {
 	untype()
 	pause(false)
 	onDesk.Store(mode == "wall")
+	onWall.Store(mode == "wall")
 	inset()
 	send("mode", mode)
 }
@@ -378,7 +380,7 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 				}
 			}
 		case 0x204: // поки містом керують, меню Windows не вискакує; над значком усе як завжди
-			if full && overDesk(i.P) && ask(desk, 0x103D) == -1 {
+			if (full || mouseOn.Load() == 3) && overDesk(i.P) && ask(desk, 0x103D) == -1 {
 				heldR = true
 				return 1
 			}
@@ -752,7 +754,7 @@ func weather(zone string) any {
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */
-const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir)=>ask('files',JSON.stringify({op,dir})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir)=>ask('files',JSON.stringify({op,dir})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,onBar:f=>cb.bar=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
 
 func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 	var m struct {
@@ -766,6 +768,7 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 	switch m.K {
 	case "ready":
 		ready = true
+		barAgain.Store(true)
 		inset()
 		send("mode", mode)
 	case "mouse":
@@ -1190,6 +1193,7 @@ func main() {
 	}
 	call("SetTimer", hwnd, 1, 1000, 0)
 	go mouseThread()
+	go barThread()
 	if !wall {
 		balloon(name, "Ctrl+Alt+G кладе місто на робочий стіл і повертає назад. На столі його теж можна клікати.")
 	}
