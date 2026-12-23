@@ -60,7 +60,7 @@ var (
 	queue         []func()
 	dir           = filepath.Join(os.Getenv("LocalAppData"), "LiveCity")
 	conf          struct{ Monitor string }
-	mouseOn       atomic.Int32 // 0 миша не для міста, 1 чекає першого кліку, 2 містом керують, 3 місто притемнене: ще й правий клік
+	mouseOn       atomic.Int32 // 0 миша не для міста, 1 чекає першого кліку, 2 містом керують, 3 місто притемнене: лише лівий клік, він будить
 	onWall        atomic.Bool  // режим шпалер, навіть коли місто закрите вікном
 	onDesk        atomic.Bool  // місто лежить на столі й не закрите
 	area          atomic.Value
@@ -277,7 +277,7 @@ func inset() {
 
 /* ---------- Мишка на робочому столі ---------- */
 // Над містом лежать значки, тому мишку отримує стіл, а не ми. Поки курсор над порожнім місцем столу, програма слухає мишку й передає рухи сторінці.
-// Над іншими вікнами й значками вона не слухає нічого, клавіатуру не чує ніколи.
+// Над іншими вікнами й значками вона не слухає нічого, клавіатуру не чує (хіба на прогулянці, див. walkKeys).
 type mouse struct {
 	K    string `json:"k"`
 	X, Y int32
@@ -387,10 +387,10 @@ var hookProc = syscall.NewCallback(func(n, wp, lp uintptr) uintptr {
 					return 1
 				}
 			}
-		case 0x204: // поки містом керують, меню Windows не вискакує; над значком усе як завжди
-			if (full || mouseOn.Load() == 3) && overDesk(i.P) && ask(desk, 0x103D) == -1 {
+		case 0x204: // правий клік притемнює місто або крутить його. На притемненому столі, як і над значком, це звичайне меню Windows
+			if (full || mouseOn.Load() == 1) && overDesk(i.P) && ask(desk, 0x103D) == -1 {
 				heldR = true
-				if full { // правою тягнуть місто
+				if full { // правою крутять місто
 					push("rdown", i.P, 0)
 				}
 				return 1
@@ -556,6 +556,75 @@ func editKey(msg uint32, w uintptr) bool { // Enter, Esc і Ctrl+A у полі
 		return false
 	}
 	return true
+}
+
+/*
+---------- Клавіші для прогулянки містом ----------
+
+	На робочому столі сторінка не має фокуса, тому на час прогулянки з'являється маленьке прозоре вікно, яке його бере.
+	Клавіші чує лише воно, лише поки активне, і передає тільки ті, що потрібні для ходьби.
+*/
+var (
+	walker  uintptr
+	walking bool
+)
+
+func walkKey(k uintptr) bool {
+	switch k {
+	case 'W', 'A', 'S', 'D', 'E', '2', '3', '4', 16, 27, 32, 37, 38, 39, 40:
+		return true
+	}
+	return false
+}
+
+var walkProc = syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case 0x100, 0x101:
+		if walkKey(wp) && !(msg == 0x100 && lp&(1<<30) != 0 && wp != 'W') {
+			k := "down"
+			if msg == 0x101 {
+				k = "up"
+			}
+			send("key", map[string]any{"k": k, "v": wp})
+		}
+		return 0
+	case 0x6:
+		if wp&0xffff == 0 {
+			send("key", map[string]any{"k": "end"})
+		}
+		return 0
+	}
+	return call("DefWindowProcW", h, msg, wp, lp)
+})
+
+func walkKeys(on bool) {
+	walking = on && mode == "wall"
+	if !walking {
+		if walker != 0 {
+			w := walker
+			walker = 0
+			call("DestroyWindow", w)
+		}
+		return
+	}
+	if walker == 0 {
+		inst, _, _ := k32.NewProc("GetModuleHandleW").Call(0)
+		c := wndClass{Proc: walkProc, Inst: inst, Cursor: call("LoadCursorW", 0, 32512), Name: ptr(class + "Walk")}
+		c.Size = uint32(unsafe.Sizeof(c))
+		call("RegisterClassExW", uintptr(unsafe.Pointer(&c)))
+		walker = call("CreateWindowExW", 0x80|0x80000|8, ptr(class+"Walk"), ptr(name), wsPopup, uintptr(placed.L), uintptr(placed.T), 1, 1, 0, 0, inst, 0)
+		call("SetLayeredWindowAttributes", walker, 0, 1, 2)
+	}
+	if f := call("GetForegroundWindow"); f != walker {
+		me, _, _ := k32.NewProc("GetCurrentThreadId").Call()
+		t := call("GetWindowThreadProcessId", f, 0)
+		call("AttachThreadInput", me, t, 1)
+		call("ShowWindow", walker, 5)
+		call("SetForegroundWindow", walker)
+		call("SetFocus", walker)
+		call("AttachThreadInput", me, t, 0)
+		logf("прогулянка: клавіші %v", call("GetForegroundWindow") == walker)
+	}
 }
 
 // WebView2 запам’ятовує вікно схованим, якщо воно таким було під час створення чи перенесення, і не малює жодного кадру.
@@ -765,7 +834,7 @@ func weather(zone string) any {
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */
-const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir,o)=>ask('files',JSON.stringify({op,dir,...o})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,onBar:f=>cb.bar=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
+const bridge = `(()=>{const w=window.chrome.webview,cb={},q={};let id=0;const s=o=>w.postMessage(JSON.stringify(o));const ask=(k,v)=>new Promise(r=>{q[++id]=r;s({k,id,v})}),done=v=>{const f=q[v.id];delete q[v.id];f&&f(v.v)};window.cityHost={_:(k,v)=>k==='weather'||k==='rpc'?done(v):cb[k]&&cb[k](v),weather:c=>ask('weather',c||Intl.DateTimeFormat().resolvedOptions().timeZone),ask:o=>ask('ask',JSON.stringify(o)),ai:()=>ask('ai','{}'),files:(op,dir,o)=>ask('files',JSON.stringify({op,dir,...o})),login:()=>s({k:'login'}),onMode:f=>cb.mode=f,onIdle:f=>cb.idle=f,onPause:f=>cb.pause=f,onMouse:f=>cb.mouse=f,onTyped:f=>cb.typed=f,onInset:f=>cb.inset=f,onBar:f=>cb.bar=f,mouse:n=>s({k:'mouse',v:n?String(+n):''}),type:t=>s({k:'type',t}),untype:()=>s({k:'untype'}),keys:v=>s({k:'keys',v:v?'1':''}),onKey:f=>cb.key=f,notify:(t,v)=>s({k:'notify',v,h:t}),ready:()=>s({k:'ready'}),mode:m=>s({k:'mode',v:m}),open:u=>s({k:'open',v:u})};let ok=0,n=0;const log=v=>{if(n++<30)s({k:'log',v:String(v).slice(0,600)})};addEventListener('error',e=>log('помилка: '+(e.error&&e.error.stack||e.message||(e.target&&e.target.src))),true);addEventListener('unhandledrejection',e=>log('помилка: '+(e.reason&&e.reason.stack||e.reason)));const ce=console.error;console.error=(...a)=>{log(a.join(' '));ce(...a)};setInterval(()=>{const a=ok;ok=0;requestAnimationFrame(()=>ok=1);s({k:'beat',v:(a?'1 ':'0 ')+document.visibilityState})},2000);addEventListener('load',()=>setTimeout(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),d=g&&g.getExtension('WEBGL_debug_renderer_info');log('відеокарта: '+(g?d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'?':'WebGL2 недоступний'));const w=document.querySelector('#wait');if(w&&!w.classList.contains('off'))log('заставка: '+w.textContent.trim())}catch(e){log(e)}},9000))})()`
 
 func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 	var m struct {
@@ -792,6 +861,8 @@ func message(s string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageRec
 		ui(func() { typeAt(m.T) })
 	case "untype":
 		ui(untype)
+	case "keys":
+		ui(func() { walkKeys(m.V == "1") })
 	case "notify":
 		ui(func() { balloon(m.H, m.V) })
 	case "mode":

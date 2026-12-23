@@ -39,6 +39,7 @@ export class Room extends DurableObject {
     if (host && m.startsWith('{"t":"wipe"')) { for (const q of this.all('view')) try { q.close(4001, 'від’єднано'); } catch {} await this.ctx.storage.deleteAll(); return; }
     if (host && m.startsWith('{"t":"ack"')) { let i; try { i = JSON.parse(m).i; } catch { return; } const q = (await this.ctx.storage.get('queue')) || [], r = q.filter(c => { try { return JSON.parse(c).i !== i; } catch { return false; } }); if (r.length !== q.length) await this.ctx.storage.put('queue', r); return; }
     if (host) { if (m.startsWith('{"t":"save"')) await this.ctx.storage.put('save', m); this.tell('view', m); return; }
+    if (m.length < 200 && m.startsWith('{"t":"me"')) return this.tell('host', m); // прогулянка: де зараз іде господар, без черги
     if (m.length > 4000 || !m.startsWith('{"t":"cmd"')) return; const q = (await this.ctx.storage.get('queue')) || []; if (q.length >= 20) q.shift(); q.push(m); await this.ctx.storage.put('queue', q); if (this.all('host').length) this.tell('host', m); else w.send('{"t":"queued"}');
   }
   async webSocketClose(w) { const host = this.ctx.getTags(w).includes('host'); try { w.close(); } catch {} if (host) { if (!this.all('host').filter(q => q !== w).length) this.tell('view', {t: 'host', on: false}); } else this.tell('host', {t: 'viewers', n: this.all('view').filter(q => q !== w).length}); }
