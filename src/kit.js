@@ -197,7 +197,27 @@ function meadow(onPath) { // трава й польові квіти
   for (let i = 0; i < 16000 && list.length < 4200; i++) { const x = rr(-20, 84), y = rr(-20, 84), n = noise(x * .3, y * .3); if ((inside(Math.floor(x), Math.floor(y)) && kindOf[at(Math.floor(x), Math.floor(y))]) || FIELDS.some(f => x > f[0] && x < f[0] + f[2] && y > f[1] && y < f[1] + f[3]) || Math.hypot(x - 42.6, y - 36.4) < 3.4 || near(x, y, .5) || n < .3 || onPath(x, y, .8)) continue; list.push([x, y]); if (n > .66 && R() > .62) fl.push([x, y]); }
   const o = new THREE.Object3D(), put = (geo, mat, l, f) => { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((p, i) => { f(p, o); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, col(p[2])); }); m.receiveShadow = true; scene.add(m); return m; };
   put(tuft, leafMat, list.map(([x, y]) => [x, y, tone(noise(x * .16, y * .16) > .5 ? '#96a158' : '#6f8546', rr(-.05, .06))]), (p, o) => { o.position.set(p[0], 0, p[1]); o.rotation.y = R() * 6; o.scale.setScalar(rr(.7, 1.5)); }); const s = new THREE.SphereGeometry(.055, 6, 4); s.scale(1, .6, 1); put(s, new THREE.MeshLambertMaterial(), fl.map(([x, y]) => [x, y, noise(x * .1, y * .1) > .5 ? one(['#efe7d2', '#e2c25c']) : one(['#b98aa8', '#efe7d2', '#c86a55'])]), (p, o) => { o.position.set(p[0], rr(.16, .28), p[1]); o.rotation.set(0, 0, 0); o.scale.setScalar(rr(.8, 1.3)); }); }
-function terrain() { ground = new THREE.CanvasTexture(paper); ground.colorSpace = THREE.SRGBColorSpace; ground.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(N + OFF * 2, N + OFF * 2), new THREE.MeshLambertMaterial({map: ground})); m.rotation.x = -Math.PI / 2; m.position.set(C, 0, C); m.receiveShadow = true; scene.add(m); }
+/* Сніг і калюжі: скільки снігу лежить (sn), скільки на дорогах (rd), як мокро (wet). Сніг сходить клаптями, а не весь разом */
+const px1 = c => { const t = new THREE.DataTexture(new Uint8Array(c), 1, 1); t.needsUpdate = true; return t; };
+export const wx = {sn: {value: 0}, rd: {value: 0}, wet: {value: 0}, L: {value: px1([0, 0, 0, 0])}, M: {value: px1([255, 255, 255, 255])}};
+export const COVER = `
+uniform float uSn;
+float h_(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float n_(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h_(i), h_(i + vec2(1., 0.)), f.x), mix(h_(i + vec2(0., 1.)), h_(i + vec2(1., 1.)), f.x), f.y); }
+float patch_(vec2 p) { return .15 + .7 * (n_(p * .33) * .62 + n_(p * 1.7 + 9.) * .38); }
+float cover(vec2 p, float k) { float n = patch_(p); return smoothstep(n - .02, n + .16, k * 1.02); }
+`;
+const LAY = 'vec4 sl = texture2D(uL, (q - vec2(-26.)) / 148.); if (sl.a > .01) { vec3 sc = pow(sl.rgb / sl.a, vec3(2.2)); diffuseColor.rgb = mix(diffuseColor.rgb, sc, min(1., sl.a * 1.15) * cover(q, uSn) * out_); }', BAND = 'float rd = max(max(step(8., q.x) * step(q.x, 14.), step(58., q.x) * step(q.x, 66.)), step(104., q.x) * step(q.x, 110.)), rb = max(max(step(10., q.y) * step(q.y, 16.), step(46., q.y) * step(q.y, 57.)), step(90., q.y) * step(q.y, 96.)); rd = max(rd, step(85., q.x) * step(q.x, 103.6) * step(74.6, q.y) * step(q.y, 87.) * .8); float across = rb > .5 ? q.y : q.x;';
+/* road: 0 двір і тротуари (дорога там, де їй належить), 1 суцільна дорога за містом, 2 поле */
+export function weathered(m, road = 0) { const prev = m.onBeforeCompile; m.customProgramCacheKey = () => 'wx' + road; m.onBeforeCompile = (s, r) => { prev?.call(m, s, r); s.uniforms.uSn = wx.sn; s.uniforms.uRd = wx.rd; s.uniforms.uWet = wx.wet; s.uniforms.uL = wx.L; s.uniforms.uM = wx.M; if (m.userData.bare) s.uniforms.uBare = {value: m.userData.bare};
+  s.vertexShader = 'varying vec2 vQ;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vQ = (modelMatrix * vec4(transformed, 1.)).xz;');
+  s.fragmentShader = 'varying vec2 vQ; uniform sampler2D uL, uM' + (road === 2 ? ', uBare' : '') + '; uniform float uRd, uWet;' + COVER + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec2 q = vQ; ${road === 2 ? 'diffuseColor.rgb = mix(texture2D(uBare, vMapUv).rgb, diffuseColor.rgb, cover(q * .3, uSn)); float dry = 1. - uWet * .16; diffuseColor.rgb *= dry;' : `${road ? 'float out_ = 1., rd = 1., rb = 0., across = mod(q.x, 1000.);' : 'float out_ = texture2D(uM, (q - vec2(-26.)) / 148.).r;' + BAND}
+  ${env.winter && !road ? 'float gr = smoothstep(.01, .1, diffuseColor.g - max(diffuseColor.r, diffuseColor.b * 1.6)) * out_; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.27, .235, .13) * (.6 + diffuseColor.g * 1.3), gr * .75);' : ''}
+  float w = uWet * out_; diffuseColor.rgb *= 1. - w * .22; float pd = smoothstep(.86 - w * .17, .89 - w * .17, n_(q * .42 + 31.) * .75 + n_(q * 1.9) * .25) * step(.06, w); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .31, .39), pd * .72);
+  ${road ? '' : LAY}
+  float tr = .62 + .38 * smoothstep(.1, .5, abs(fract(across / 1.4) - .5)); float on_ = max(rd, rb) * cover(q * vec2(1.3, 1.3) + 40., uRd) * tr * out_; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.6, .66, .74), on_ * .9);`} }`); }; return m; }
+function terrain() { ground = new THREE.CanvasTexture(paper); ground.colorSpace = THREE.SRGBColorSpace; ground.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(N + OFF * 2, N + OFF * 2), weathered(new THREE.MeshLambertMaterial({map: ground}))); m.rotation.x = -Math.PI / 2; m.position.set(C, 0, C); m.receiveShadow = true; scene.add(m); }
 
 /* ---------- Світло за годинником ---------- */
 let sun, sky; export const roomLights = []; let glow;
@@ -239,7 +259,7 @@ export const put = {
 
 /*PEOPLE*/
 /* ---------- Камера й показ ---------- */
-export const view = {x: C, y: C, z: .8, a: 0, t: Math.PI / 6}, EDGE = [-52, 148], TILT = [.3, 1.35]; // a: поворот довкола, t: нахил; типово 45° і 30°, тоді похилі лінії йдуть рівно «два пікселі вбік, один угору»
+export const view = {x: C, y: C, z: .8, a: 0, t: Math.PI / 6}, TILT = [.3, 1.35]; // a: поворот довкола, t: нахил; типово 45° і 30°, тоді похилі лінії йдуть рівно «два пікселі вбік, один угору»
 const DIR = new THREE.Vector3(), RIGHT = new THREE.Vector3(), UP = new THREE.Vector3();
 const axes = () => { const a = Math.PI / 4 + view.a, c = Math.cos(view.t); DIR.set(c * Math.cos(a), Math.sin(view.t), c * Math.sin(a)); RIGHT.set(Math.sin(a), 0, -Math.cos(a)); UP.crossVectors(DIR, RIGHT).normalize(); }; axes();
 export let BW = 1, BH = 1, pixel = true; let VW = 1, VH = 1, span = 64, texel = .05, rt = null, eco = false;
@@ -277,11 +297,11 @@ export function aim() {
 const V = new THREE.Vector3(); export const screen = (x, h, y) => { V.set(x, h, y); if (fp.on && (x - fp.x) * Math.cos(fp.a) * Math.cos(fp.p) + (h - fp.z) * Math.sin(fp.p) + (y - fp.y) * Math.sin(fp.a) * Math.cos(fp.p) < .2) return [-9999, -9999]; V.project(camera); return [(V.x + 1) / 2 * VW, (1 - V.y) / 2 * VH]; };
 export const eye = () => DIR; export const toward = (x, z, y) => fp.on ? -Math.hypot(x - fp.x, z - fp.z, y - fp.y) : DIR.x * x + DIR.y * z + DIR.z * y; // що більше, то ближче до глядача
 export const unitAt = (x, z, y) => fp.on ? VH / 2 / Math.tan(camP.fov * Math.PI / 360) / Math.max(.4, Math.hypot(x - fp.x, z - fp.z, y - fp.y)) : unit(); // скільки точок екрана займає одиниця міста саме там
-export const unit = () => VW / (span / view.z), scale = () => BW / VW;
+export const wide = () => fp.on ? 0 : span / view.z; export const unit = () => VW / (span / view.z), scale = () => BW / VW;
 /* Зсув на екрані (праворуч, угору) в одиницях міста → зсув на землі */
 export const slide = (r, u) => { const s = u / Math.sin(view.t), n = Math.hypot(DIR.x, DIR.z) || 1; return [RIGHT.x * r - DIR.x / n * s, RIGHT.z * r - DIR.z / n * s]; };
-export const hold = () => { view.x = clamp(view.x, ...EDGE); view.y = clamp(view.y, ...EDGE); };
-export function pan(dx, dy) { const u = unit(), [a, b] = slide(-dx / u, dy / u); view.x += a; view.y += b; hold(); aim(); }
+export const hold = (x0 = view.x, y0 = view.y) => { const w = span / view.z / 2, h = Math.min(w * VH / VW / Math.sin(view.t), w * 2), far = (v, r, o, c) => { const k = Math.max(8, 72 - r * .62), a = Math.min(c - k, o), b = Math.max(c + k, o); return clamp(v, a, b); }, m = (w + h) / 2; view.x = far(view.x, m, x0, 47); view.y = far(view.y, m, y0, 50); }; // що далі відсунув, то ближче до середини: місто не тікає з екрана. Хто вже далеко (озеро, хутір), того не смикає, лише не пускає далі
+export function pan(dx, dy) { const u = unit(), [a, b] = slide(-dx / u, dy / u), x = view.x, y = view.y; view.x += a; view.y += b; hold(x, y); aim(); }
 export function turn(da, dt) { view.a = (view.a + da) % TAU; view.t = clamp(view.t + dt, ...TILT); aim(); }
 /* Показ у два шари: нерухоме місто лежить у своєму буфері й перемальовується зрідка, а щокадру додаються лише люди й машини */
 let rtS = null, lastAim = '', staticAt = 0, sa = 0, sb = 0;

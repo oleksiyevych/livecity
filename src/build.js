@@ -4,6 +4,7 @@ import * as C from './city.js';
 import * as FL from './floors.js';
 import * as N from './nav.js';
 import * as PLC from './places.js';
+import * as WN from './winter.js';
 import {THREE, box, cyl, sph, tone, scene, solo, OAK, NUT, PINE, STEEL, INK, WHITE, CLAY, LEAF} from './kit.js';
 const FH = C.FH, U = [0, -1], D = [0, 1], sp = PLC.sp, seat = (x, y, f, vx, vy, o) => sp(x, y, f, {pose: 'sit', via: [[vx, vy]], ...o});
 export const FLOORS = 3, STAGES = 8;
@@ -57,7 +58,7 @@ let cT = 0; export function moveCrane(dt, busy) { if (!crane.g) return; if (busy
 const lights = {};
 export function raise(n, k, quiet) { // корпус на три поверхи: крамниця, дві квартири, дах
   const [x, y] = C.LOTS[n], o = shop(k), s0 = K.solids.length, g0 = K.levels.length, l0 = FL.LINKS.length; lights[n] ||= K.roomLights.find(l => l.userData.lot && l.userData.x === x && l.userData.y === y);
-  K.T.save(); K.T.fillStyle = K.env.winter ? '#c3c7cc' : '#cfc4ae'; K.T.fillRect(x + 11.4, y - 5, 1.6, 16.8); K.T.fillRect(x - .2, y + 9.4, 13.2, 1.9); K.T.restore(); // доріжка до дверей
+  K.T.save(); K.T.fillStyle = K.env.winter ? '#c3c7cc' : '#cfc4ae'; K.T.fillRect(x + 11.4, y - 5, 1.6, 16.8); K.T.fillRect(x - .2, y + 9.4, 13.2, 1.9); K.T.restore(); WN.clearWay([x + 11.4, y - 5, 1.6, 16.8], [x - .2, y + 9.4, 13.2, 1.9]); // доріжка до дверей
   C.block_(x, y, 11, 9, FLOORS, {c: o.c, bal: o.bal, balGlass: n % 2, brick: o.brick, band: o.band, fr: WHITE, clean: 1}); const h = K.houses.at(-1);
   C.front('y', x, y + 9, 11, '#4f6a74', {name: o.sign, bg: o.bg}); C.front('x', y, x + 11, 9, '#4f6a74', {awn: o.awn}); C.door('lot' + n, 'x', y + 6.8, x + 11, '#33474d'); C.door('shop' + n, 'y', x + .7, y + 9, o.bg); C.roofBits(x, y, 11, 9, FLOORS * FH); K.flush();
   FL.raise(h, 'lot' + n, 'shop' + n, o.k, n); h.lights = lights[n] ? [lights[n]] : []; if (lights[n]) lights[n].userData = {none: 1, x, y, w: 11, h: 9};

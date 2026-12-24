@@ -795,6 +795,12 @@ func weather(zone string) any {
 	case "Europe/Stockholm":
 		lat, lon = 57.71, 11.97
 	default:
+		if strings.HasPrefix(zone, "@") { // місце з геолокації, якщо господар дозволив
+			if n, _ := fmt.Sscanf(zone[1:], "%f,%f", &lat, &lon); n != 2 {
+				return nil
+			}
+			break
+		}
 		p := strings.Split(zone, "/")
 		var g struct {
 			Results []struct {
@@ -809,12 +815,13 @@ func weather(zone string) any {
 	}
 	var w struct {
 		Current struct {
-			Temperature float64 `json:"temperature_2m"`
-			Code        int     `json:"weather_code"`
-			Cloud       float64 `json:"cloud_cover"`
+			Temperature float64  `json:"temperature_2m"`
+			Code        int      `json:"weather_code"`
+			Cloud       float64  `json:"cloud_cover"`
+			Depth       *float64 `json:"snow_depth"` // скільки снігу лежить насправді, м
 		}
 	}
-	if e := get(fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,cloud_cover", lat, lon), &w); e != nil {
+	if e := get(fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,cloud_cover,snow_depth", lat, lon), &w); e != nil {
 		logf("погода: %v", e)
 		return nil
 	}
@@ -822,7 +829,7 @@ func weather(zone string) any {
 	switch {
 	case c >= 51 && c <= 57:
 		wet = .35
-	case c >= 61 && c <= 82, c >= 95:
+	case c >= 61 && c <= 82, c >= 95: // дощ, сніг, злива, гроза
 		wet = .8
 	case c == 85, c == 86:
 		wet = .8
@@ -830,7 +837,7 @@ func weather(zone string) any {
 	if c >= 71 && c <= 77 || c == 85 || c == 86 || w.Current.Temperature < .5 {
 		kind = "snow"
 	}
-	return map[string]any{"wet": wet, "kind": kind, "cloud": w.Current.Cloud / 100, "temp": w.Current.Temperature, "place": place}
+	return map[string]any{"wet": wet, "kind": kind, "cloud": w.Current.Cloud / 100, "temp": w.Current.Temperature, "place": place, "depth": w.Current.Depth}
 }
 
 /* ---------- Сторінка й програма розмовляють ---------- */

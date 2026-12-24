@@ -116,7 +116,9 @@ hooks.tour = (p, kind, mk) => { const st = [], go = (s, o) => st.push(mk({...s, 
 export const waiting = () => [orders.length, mail.length];
 
 /* ================= Снігоприбиральна ================= */
-function plowStep() { if (!S.winter || S.snowed < .35 || S.t < 5 || S.t > 23 || now() - G.plowAt < (S.real ? .7 : 6) * H) return; if (!TR.plow(() => { S.snowed = Math.max(0, S.snowed - .22); })) return; G.plowAt = now(); if (G.plowDay !== dkey()) { G.plowDay = dkey(); spend(15); tell('Замело! Снігоприбиральна чистить проспект, пройти буде легше', {x: 47, y: 52}); } }
+/* Друзі живуть разом: двоє самотніх квартирантів, яким так дешевше. Ліжка окремі (bedStep), у квартирі не більше трьох */
+function matesStep() { if (S.t < 10 || S.t > 20 || now() - (G.matesAt || 0) < (S.real ? 60 : 30) * H) return; const at = p => S.folk.filter(q => q.home === p.home && !q.guest && !q.extra), ok = p => isFree(p) && !p.me && !p.kid && !p.staff && !G.love.some(l => l.st > 0 && (l.a === p.id || l.b === p.id)) && K.homes[p.home]; const c = locals().filter(p => ok(p) && at(p).length === 1 && p.cash < 90); for (const a of c) { const b = locals().filter(q => q !== a && ok(q) && q.home !== a.home && !q.fem === !a.fem && at(q).length < 3 && at(q).every(x => ok(x) || !x.kid && !x.me) && at(q).every(x => rel(a, x) > 35) && !at(q).some(x => G.love.some(l => l.st > 3 && (l.a === x.id || l.b === x.id)))).sort((x, y) => rel(a, y) - rel(a, x))[0]; if (!b) continue; G.matesAt = now(); relocate(a, b.home, `${a.n} і ${b.n} тепер ділять одну квартиру: самому платити задорого, а вдвох дешевше й веселіше`); rel(a, b, 8); return; } }
+function plowStep() { if (!S.winter || S.road < .3 || S.t < 5 || S.t > 23 || now() - G.plowAt < (S.real ? .7 : 6) * H) return; if (!TR.plow(() => { S.road = Math.max(0, S.road - .6); })) return; G.plowAt = now(); if (G.plowDay !== dkey()) { G.plowDay = dkey(); spend(15); tell('Замело! Снігоприбиральна чистить проспект, пройти буде легше', {x: 47, y: 52}); } }
 
 /* ================= Вечірні новини ================= */
 const BIG = /Мрія|збул|готовий|переїха|Весілля|тепер разом|побачення|посварил|помирил|Пожеж|світло|врятован|урятован|Упійма|Бублик|Концерт|народження|поверх|фундамент|хворі|застуд|друзі/i;
@@ -131,7 +133,7 @@ function digestStep() { if (S.t < 20.5 || G.digest[0]?.d === dkey()) return; con
 let acc = 0, tT = 2, sT = 0; const every = {}; const due = (k, sec) => (every[k] = (every[k] ?? rnd(0, sec)) - 3) < 0 && (every[k] = sec * rnd(.7, 1.3), true);
 export function step(dt) {
   acc += S.ch; B.moveCrane(dt, !!G.site && workTime() && !G.site.stop); if ((tT -= dt) > 0) return; tT = 3; const f = S.real ? 1 : .1; if (G.d !== dkey()) { G.d = dkey(); G.in = G.out = 0; const l = locals().filter(p => p.id !== 'olia'); mail = [...l].sort(() => Math.random() - .5).slice(0, 5).map((p, i) => ({id: p.id, from: one(POST), big: !i})); }
-  siteStep(acc); acc = 0; payday(); if (due('auto', 300 * f)) siteAuto(); if (due('ten', 240 * f)) tenants(); if (due('dream', 60 * f)) dreamStep(); if (due('love', 90 * f)) loveStep(); if (due('feud', 120 * f)) feudStep(); if (due('order', 110 * f)) orderStep(); if (due('plow', 60 * f)) plowStep(); digestStep(); }
+  siteStep(acc); acc = 0; payday(); if (due('auto', 300 * f)) siteAuto(); if (due('ten', 240 * f)) tenants(); if (due('dream', 60 * f)) dreamStep(); if (due('love', 90 * f)) loveStep(); if (due('feud', 120 * f)) feudStep(); if (due('mates', 180 * f)) matesStep(); if (due('order', 110 * f)) orderStep(); if (due('plow', 60 * f)) plowStep(); digestStep(); }
 /* Готове завдання додає дому цегли */
 export function brick() { if (!G.site) return ''; push(.05, 'Завдання додало цегли'); return G.site ? Math.round(G.site.q * 100) + '%' : 'готовий'; }
 /* Іван отримав завдання будувати */

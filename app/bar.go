@@ -20,6 +20,7 @@ type barState struct {
 	N     int      `json:"n"`     // скільки кнопок програм
 	Apps  [4]int32 `json:"apps"`  // прямокутник кнопок програм від краю міста: ліво, верх, право, низ
 	Group [4]int32 `json:"group"` // те саме разом із «Пуском» і пошуком
+	Icons int32    `json:"icons"` // де праворуч закінчуються значки столу, що стоять у лівому верхньому куті; 0, якщо їх там немає
 }
 
 var (
@@ -147,6 +148,44 @@ func buttons(a *com, bar uintptr, m rect) (n int, apps, group [4]int32, ok bool)
 	return n, apps, group, true
 }
 
+// Значки столу біля годинника міста: правий край тих, що стоять у лівому верхньому куті
+func iconsEdge(a *com, m rect) int32 {
+	list := uintptr(0)
+	if defView != 0 {
+		list = call("FindWindowExW", defView, 0, ptr16("SysListView32"), 0)
+	}
+	if list == 0 || call("IsWindowVisible", list) == 0 {
+		return 0
+	}
+	var root, all, kids *com
+	if !a.do(6, list, uintptr(unsafe.Pointer(&root))) || root == nil {
+		return 0
+	}
+	defer root.free()
+	if !a.do(21, uintptr(unsafe.Pointer(&all))) || all == nil {
+		return 0
+	}
+	defer all.free()
+	if !root.do(6, 2, uintptr(unsafe.Pointer(all)), uintptr(unsafe.Pointer(&kids))) || kids == nil {
+		return 0
+	}
+	defer kids.free()
+	size, k, edge := int32(0), max(int32(call("GetDpiForWindow", list)), 96), int32(0)
+	kids.do(3, uintptr(unsafe.Pointer(&size)))
+	for i := int32(0); i < size && i < 200; i++ {
+		var e *com
+		if !kids.do(4, uintptr(i), uintptr(unsafe.Pointer(&e))) || e == nil {
+			continue
+		}
+		var r rect
+		if e.do(43, uintptr(unsafe.Pointer(&r))) && r.R > r.L && r.R-r.L < 200*k/96 && r.T-m.T < 130*k/96 && r.B > m.T && r.L-m.L < 330*k/96 && r.R > m.L {
+			edge = max(edge, r.R-m.L)
+		}
+		e.free()
+	}
+	return edge
+}
+
 // Окремий потік: вікна дивиться чотири рази на секунду, а кнопки питає лише тоді, коли вікна змінилися, і зрідка про всяк випадок
 func barThread() {
 	runtime.LockOSThread()
@@ -183,6 +222,12 @@ func barThread() {
 					}
 					cur.N, cur.Apps, cur.Group = c, x, g
 				}
+			}
+		}
+		if a != nil && n%80 == 2 {
+			if e := iconsEdge(a, m); e != cur.Icons {
+				cur.Icons = e
+				logf("значки столу біля годинника: до %d", e)
 			}
 		}
 		if cur != last || barAgain.Load() {

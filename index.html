@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap">
 <style>
 /* Панелі тримаються піксельної картинки: прямі кути, рамка в 2 точки, тінь без розмиття */
-:root{color-scheme:dark;--il:0px;--it:0px;--ir:0px;--ib:0px;--bg:#26332f;--deep:#1a2422;--ink:#e9ecd9;--mute:#b3bfa8;--line:#4b5b53;--gold:#dcb14a;--wood:#2c1d14;--drop:#141c1a;--red:#d9674a}
+:root{color-scheme:dark;--il:0px;--it:0px;--ir:0px;--ib:0px;--hl:0px;--bg:#26332f;--deep:#1a2422;--ink:#e9ecd9;--mute:#b3bfa8;--line:#4b5b53;--gold:#dcb14a;--wood:#2c1d14;--drop:#141c1a;--red:#d9674a}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:#5d6166;color:var(--ink);font:400 14px/1.45 Onest,system-ui,sans-serif;overflow:hidden;user-select:none}
@@ -34,7 +34,7 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 #time{padding:6px 13px 8px}
 #head h1{margin:0;font-size:26px;line-height:1.05;font-weight:600;font-variant-numeric:tabular-nums}
 #head p{margin:1px 0 0;font-size:12.5px;color:var(--mute)}
-#time,#walk{pointer-events:auto}#walk{padding:0 12px;min-height:30px;font-size:13px}#walk:hover,#walk.hov{border-color:var(--gold);color:var(--gold)}body.calm #walk{opacity:0;pointer-events:none}#stick{display:none;position:fixed;left:22px;bottom:34px;width:118px;height:118px;border-radius:50%;background:rgba(28,38,36,.55);border:2px solid var(--ink);touch-action:none;z-index:2}#stick i{position:absolute;inset:32px;border-radius:50%;background:var(--gold)}body.fp #needs{display:none}body.fp #hud{justify-content:center}@media(hover:none){body.fp #stick{display:block}body.fp #hud{left:158px;bottom:34px}}#folk .away{opacity:.45}
+#time,#walk{pointer-events:auto}#walk{padding:0 12px;min-height:30px;font-size:13px}#walk:hover,#walk.hov{border-color:var(--gold);color:var(--gold)}body.calm #walk{opacity:0;pointer-events:none}#stick{display:none;position:fixed;left:calc(22px + var(--il));bottom:calc(34px + var(--ib));width:118px;height:118px;border-radius:50%;background:rgba(28,38,36,.55);border:2px solid var(--ink);touch-action:none;z-index:2}#stick i{position:absolute;inset:32px;border-radius:50%;background:var(--gold)}body.fp #needs{display:none}body.fp #hud{justify-content:center}@media(hover:none){body.fp #stick{display:block}body.fp #toast{bottom:calc(172px + var(--ib))}body.fp #hud{left:calc(158px + var(--il));bottom:calc(34px + var(--ib))}}#folk .away{opacity:.45}
 #quest{padding:10px 14px;font-size:15px;line-height:1.4;border-color:var(--gold)}
 </style>
 <canvas id="world" aria-label="Місто: торговий центр, вулиці, парк, квартири й жителі"></canvas>
@@ -51,7 +51,7 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 #tools{position:fixed;right:calc(14px + var(--ir));top:calc(14px + var(--it));display:flex;flex-wrap:wrap;justify-content:flex-end;padding:3px;max-width:calc(100vw - 260px)}
 #tools button{min-width:30px;min-height:30px;padding:0 10px;font-size:13.5px;font-weight:500}
 #tools button:hover{background:var(--line)}#tools button[aria-pressed=true]{background:var(--gold);color:var(--wood)}
-#dock{position:fixed;left:20px;right:20px;bottom:calc(14px + var(--ib));display:grid;grid-template-columns:100%;justify-items:center;pointer-events:none}#dock>*{pointer-events:auto}
+#dock{position:fixed;left:calc(20px + var(--il));right:calc(20px + var(--ir));bottom:calc(14px + var(--ib));display:grid;grid-template-columns:100%;justify-items:center;pointer-events:none}#dock>*{pointer-events:auto}
 #folk{display:flex;padding:4px 6px;max-width:100%;overflow-x:auto}
 /* Маленькі ручки, що складають рядок угорі й жителів унизу */
 .fold{display:grid;place-items:center;min-width:34px;height:20px;padding:0 9px;font-size:12px;font-weight:500;line-height:1;color:var(--mute)}.fold:hover,.fold.hov{color:var(--gold)}.fold::before{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
@@ -61,12 +61,12 @@ button{border:0;border-radius:0;background:none;cursor:pointer}
 #folk canvas{width:36px;height:36px;image-rendering:pixelated;outline:2px solid #5c6b62}
 #folk button:hover canvas{outline-color:var(--ink)}#folk [aria-pressed=true]{color:var(--gold)}#folk [aria-pressed=true] canvas{outline-color:var(--gold)}
 #tools,#dock{transition:opacity .5s}body.calm #tools:not(:focus-within),body.calm #dock:not(:focus-within){opacity:0;pointer-events:none}body.calm #dock:not(:focus-within)>*{pointer-events:none}
-body.play #dock{display:none}#head{left:calc(14px + var(--il));top:calc(14px + var(--it))}
+body.play #dock{display:none}#head{left:calc(14px + var(--il) + var(--hl));top:calc(14px + var(--it));max-width:calc(100vw - 36px - var(--hl))}
 /* Робочий стіл: притемнене місто, темна смуга під панеллю завдань і панелька під відкритими програмами */
-#dim{position:fixed;inset:0;background:#080c12;opacity:0;pointer-events:none;transition:opacity .6s}body.dim #dim{opacity:var(--dim,.5);transition-duration:3s}#head{transition:opacity .6s}body.dim #head{opacity:.6}body.wall #walk{margin-left:96px}/* ліворуч зазвичай стоять значки столу */
+#dim{position:fixed;inset:0;background:#080c12;opacity:0;pointer-events:none;transition:opacity .6s}body.dim #dim{opacity:var(--dim,.5);transition-duration:3s}#head{transition:opacity .6s}body.dim #head{opacity:.6}/* --hl: де закінчуються значки столу, якщо вони там є (iconStep) */
 #strip{position:fixed;left:0;right:0;bottom:0;height:var(--ib);background:rgb(10 14 18/.84);opacity:0;pointer-events:none;transition:opacity .35s}body.wall.max #strip{opacity:1}
 #pill{position:fixed;background:rgb(10 14 18/.5);border:1px solid rgb(233 236 217/.16);border-radius:9px;opacity:0;pointer-events:none;transition:left .25s,width .25s,opacity .35s}body.wall:not(.max) #pill.on{opacity:1}
-#hud{position:fixed;left:18px;right:20px;bottom:18px;display:none;align-items:end;gap:14px;pointer-events:none}body.play #hud{display:flex}
+#hud{position:fixed;left:calc(18px + var(--il));right:calc(20px + var(--ir));bottom:calc(18px + var(--ib));display:none;align-items:end;gap:14px;pointer-events:none}body.play #hud{display:flex}
 #needs{padding:11px 14px;display:grid;grid-template-columns:auto 92px;gap:5px 10px;font-size:14px;align-items:center;flex:none}
 #needs b{grid-column:1/-1;font-size:20px;line-height:1.2;font-weight:600}#needs i{display:block;height:9px;background:var(--deep);outline:1px solid var(--line)}#needs i span{display:block;height:100%;background:#7fa552}#needs i.low span{background:var(--red)}
 #acts{flex:1;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;pointer-events:none}
@@ -74,7 +74,7 @@ body.play #dock{display:none}#head{left:calc(14px + var(--il));top:calc(14px + v
 #acts kbd{font:600 15px Onest,sans-serif;min-width:28px;height:28px;display:grid;place-items:center;background:var(--gold);color:var(--wood)}
 #tip{padding:9px 14px;font-size:14px;color:var(--mute);max-width:250px}
 @media(max-width:1000px){#tip{display:none}}
-@media(max-width:760px){#head{left:10px;top:10px;width:auto;gap:8px}#time{padding:6px 12px 8px}#head h1{font-size:26px}#quest{font-size:14px;max-width:calc(100vw - 20px)}#more{display:block}#tools{right:10px;top:66px;display:none;flex-direction:column;align-items:stretch;max-width:none;z-index:2}#tools.open{display:flex}#tools button{padding:0 16px;text-align:start}#dock{bottom:10px;left:10px;right:10px}#folk button{width:66px}#hud{left:10px;right:10px;bottom:10px;flex-direction:column-reverse;align-items:stretch;gap:10px}#needs{grid-template-columns:repeat(5,1fr);gap:3px 8px;font-size:13px;padding:8px 10px}#needs b{font-size:16px}#needs span.l{grid-row:2}#needs i{grid-row:3}}
+@media(max-width:760px){#head{left:10px;top:10px;width:auto;gap:8px}#time{padding:6px 12px 8px}#head h1{font-size:26px}#quest{font-size:14px;max-width:calc(100vw - 20px)}#more{display:block}#tools{right:10px;top:66px;display:none;flex-direction:column;align-items:stretch;max-width:none;z-index:2}#tools.open{display:flex}#tools button{padding:0 16px;text-align:start}#dock{bottom:calc(10px + var(--ib));left:10px;right:10px}#folk button{width:66px}#hud{left:10px;right:10px;bottom:calc(10px + var(--ib));flex-direction:column-reverse;align-items:stretch;gap:10px}#needs{grid-template-columns:repeat(5,1fr);gap:3px 8px;font-size:13px;padding:8px 10px}#needs b{font-size:16px}#needs span.l{grid-row:2}#needs i{grid-row:3}}
 </style>
 <button id="more" class="box" aria-expanded="false" aria-controls="tools">Меню</button>
 <div id="tools" class="box" role="toolbar" aria-label="Керування містом">
@@ -121,8 +121,9 @@ textarea::placeholder,input::placeholder{color:var(--mute);opacity:1}
 .cash{margin:4px 0 2px;font-size:14px}.cash b{font-size:20px;font-weight:600;color:var(--gold)}.line{margin:0 0 2px;font-size:13.5px;line-height:1.4}.bar+.who{margin-top:7px}.part{margin-top:8px;padding:7px 10px;background:var(--deep);border:1px solid var(--line)}.part b{display:block;font-size:12.5px;color:var(--gold)}.stack button:disabled{opacity:.5;cursor:default}
 .stack{display:grid;gap:6px;margin-top:4px}.stack button{min-height:32px;padding:6px 10px;background:var(--deep);border:1px solid var(--line);font-size:13px;line-height:1.35;text-align:start}.stack button:hover{border-color:var(--ink)}.stack [aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--wood)}
 .chat{display:flex;gap:6px;margin-top:10px}.chat button{flex:none;min-width:36px;background:var(--gold);color:var(--wood);font-weight:600;font-size:18px}.log{margin:0 0 8px;font-size:13.5px;line-height:1.4}.log:empty{display:none}.log p{width:fit-content;max-width:92%;margin:0 0 5px;padding:5px 9px;background:var(--deep);border:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}.log b{display:block;font-size:12px;font-weight:600;color:var(--gold)}.log p.b,.log p.me{margin-left:auto}.log p.me{background:#3c4f47}.log p.sum,.log p.wait{background:none;border:0;padding:2px 0;color:var(--mute)}#chatlog{max-height:220px;overflow:auto}
-#toast{position:fixed;left:50%;bottom:calc(114px + var(--ib));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:6px 14px;text-align:center;pointer-events:none;z-index:3}#toast:empty{display:none}
-@media(max-width:760px){#tools button,.row button,.do,.stack button,.chips button{min-height:40px}textarea,.chat input{font-size:16px}.panel{right:10px;left:10px;width:auto;top:auto;bottom:112px;max-height:54vh}body.play .panel{bottom:150px;max-height:46vh}}
+#toast{position:fixed;left:50%;bottom:calc(114px + var(--ib));transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 32px));padding:6px 14px;text-align:center;pointer-events:none;z-index:3}#toast:empty{display:none}
+@media(max-width:760px){#tools button,.row button,.do,.stack button,.chips button{min-height:40px}textarea,.chat input{font-size:16px}.panel{right:10px;left:10px;width:auto;top:auto;bottom:calc(112px + var(--ib));max-height:min(54vh,calc(100% - 190px - var(--ib)))}body.play .panel{bottom:calc(150px + var(--ib));max-height:46vh}}
+.idcard .ends{display:flex;margin:-5px -7px 0 0}.idcard .ends .x{float:none;margin:0}.star{width:30px;height:30px;padding:6px}.star i{display:block;width:100%;height:100%;background:var(--mute);clip-path:polygon(50% 2%,63% 35%,98% 38%,71% 60%,80% 95%,50% 76%,20% 95%,29% 60%,2% 38%,37% 35%)}.star:hover i{background:var(--ink)}.star[aria-pressed=true] i{background:var(--gold)}#folk .fav{position:relative}#folk .fav::after{content:'';position:absolute;right:6px;top:1px;width:13px;height:13px;background:var(--gold);clip-path:polygon(50% 2%,63% 35%,98% 38%,71% 60%,80% 95%,50% 76%,20% 95%,29% 60%,2% 38%,37% 35%)}
 </style>
 <section id="card" class="panel box" hidden></section>
 <section id="side" class="panel box" hidden></section>

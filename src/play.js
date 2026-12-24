@@ -5,7 +5,7 @@ import * as TR from './traffic.js';
 import * as CT from './city.js';
 import * as EV from './events.js';
 import * as P from './people.js';
-import {S, ACT, start, free, pair, meet, tell, say, note, rnd, one, yes, workOf, after} from './life.js';
+import {S, ACT, start, free, pair, meet, tell, say, note, rnd, one, yes, workOf, after, whyShut} from './life.js';
 import {PL} from './places.js';
 const {clamp, view} = K, TAU = Math.PI * 2;
 export const G = {on: false, keys: new Set(), hold: null, opts: [], target: null, drive: null, quest: null, follow: true, onChange: null, talk: null, fp: null, joy: null};
@@ -57,7 +57,7 @@ export function options(dt) {
   for (const p of S.folk) { if (p === me || p.lv !== me.lv || p.hidden || p.off) continue; const d = dist(p, me); if (d > 2.1) continue; const q = G.quest; if (q && q.to === p.id && q.ready()) add(d, q.give, () => { finishQuest(p); }, 5); else if (p.offer) add(d, `Допомогти: ${p.n}`, () => { talkTo(p); }, 4); else if (p.pose !== 'lie') add(d, `Поговорити: ${p.n}`, () => talkTo(p), .4); }
   if (!sat) { const best = {}; for (const q of SPOTS) { const s = q.s; if (s.lv !== me.lv || Math.abs(s.x - me.x) > 2 || Math.abs(s.y - me.y) > 2 || s.by && s.by !== me) continue; const d = dist(s, me); if (d > 1.9) continue; const k = q.k || 'd' + q.door; if (!best[k] || d < best[k].d) best[k] = {...q, d}; }
     for (const k in best) { const b = best[k], a = ACT[b.k]; if (b.door) { const L = N.links.filter(l => l.kind === 'lift' && l.a.lv === 0 && l.d === b.door); if (L.length === 1) add(b.d - .4, (L[0].k === 1 ? 'Зайти: ' : 'Ліфт: ') + K.houses[L[0].h].names[L[0].k], () => ride(L[0])); else if (L.length) add(b.d - .4, 'Зайти: ' + K.houses[L[0].h].title, () => G.onLift?.(L)); else add(b.d + .5, 'Постукати у двері', () => { say(me, 'Тук-тук!', 1.6); after(.9, () => G.toast?.(one(['«Нікого немає вдома!» — кричить хтось зсередини', 'Тиша. Лише кіт у вікні', 'Двері прочинилися й зачинилися', '«Ми вже замовили піцу, дякуємо!»']))); }); continue; }
-      if (a.h && !(S.t >= a.h[0] && S.t < a.h[1])) { add(b.d + 1.2, `${a.verb}: зачинено до ${Math.floor(a.h[0])}:${a.h[0] % 1 ? '30' : '00'}`, null); continue; } if (a.kid) continue; if (a.cost && me.cash < a.cost) { add(b.d + 1, `${a.verb}: треба ${a.cost} €`, null); continue; } add(b.d, a.verb + (a.cost ? `, ${a.cost} €` : ''), () => doAct(b.k, b.s)); }
+      if (a.kid || b.k === 'snowball' && S.snowed < .2) continue; { const why = whyShut(b.k); if (why) { add(b.d + 1.2, `${a.verb}: зачинено, ${why}`, null); continue; } } if (a.cost && me.cash < a.cost) { add(b.d + 1, `${a.verb}: треба ${a.cost} €`, null); continue; } add(b.d, a.verb + (a.cost ? `, ${a.cost} €` : ''), () => doAct(b.k, b.s)); }
     for (const l of N.links) if (l.kind === 'lift' && l.a.lv === me.lv && me.lv && dist(l.a, me) < 1.9) add(dist(l.a, me), l.k === 1 ? 'Вийти надвір' : 'Ліфт униз', () => ride(l)); if (!me.lv && dist(car, me) < 3.2) add(dist(car, me) - 1, 'Сісти за кермо', enterCar); }
   o.sort((a, b) => a.d - b.d); const act = o.filter(q => q.f), no = o.filter(q => !q.f); return G.opts = [...act.slice(0, 4), ...no.slice(0, act.length > 2 ? 0 : 1)].map((q, i) => ({...q, key: q.f ? ['E', '2', '3', '4'][i] : ''})); }
 export function ride(l) { stand(); me.control = false; me.tr = {link: l, t: 0}; }
