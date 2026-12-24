@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 type moved struct {
@@ -22,6 +24,7 @@ type group struct {
 	Files []string `json:"files"` // кілька назв для прикладу
 }
 type tidyPlan struct {
+	ID     int64   `json:"id"`
 	Total  int     `json:"total"`
 	Groups []group `json:"groups"`
 	Links  bool    `json:"links"` // є макети й картинки разом: посилання в макетах можуть збитися
@@ -165,7 +168,9 @@ func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
 		l = append(l, m)
 	}
 	w.Close()
-	if len(failed) > 0 { // викинути кроки, які не вдалися
+	if len(l) == 0 { // повертати нічого
+		os.Remove(journal)
+	} else if len(failed) > 0 { // викинути кроки, які не вдалися
 		writeJournal(journal, l)
 	}
 	return len(l), failed
@@ -198,4 +203,57 @@ func undoPlan(journal string) (done int, failed []string) {
 		os.Remove(journal)
 	}
 	return
+}
+
+// Кілька розкладань водночас: стіл може чекати на «так», поки складається план завантажень.
+// Кожне має свій номер і свій журнал. Номер 0 (сторінка його не назвала): останній план, останній журнал.
+type tidyDesk struct {
+	mu    sync.Mutex
+	plans map[int64]*tidyPlan
+	last  int64
+}
+
+func (t *tidyDesk) plan(root string, skip func(string) bool) (*tidyPlan, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	p, e := makePlan(root, skip)
+	if e != nil {
+		return nil, e
+	}
+	if t.plans == nil {
+		t.plans = map[int64]*tidyPlan{}
+	}
+	t.last = max(time.Now().UnixMilli(), t.last+1) // не повторюється й після перезапуску
+	p.ID = t.last
+	t.plans[p.ID] = p
+	return p, nil
+}
+func (t *tidyDesk) do(dir string, id int64) (n int, bad []string, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id == 0 {
+		id = t.last
+	}
+	p := t.plans[id]
+	if p == nil {
+		return 0, nil, false
+	}
+	delete(t.plans, id)
+	n, bad = applyPlan(p, filepath.Join(dir, fmt.Sprintf("files-%d.json", id)))
+	return n, bad, true
+}
+func (t *tidyDesk) undo(dir string, id int64) (int, []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id != 0 {
+		return undoPlan(filepath.Join(dir, fmt.Sprintf("files-%d.json", id)))
+	}
+	journal := "files.json" // журнал старих версій
+	l, _ := os.ReadDir(dir)
+	for _, f := range l { // за абеткою, тож останній збіг найновіший
+		if n := f.Name(); strings.HasPrefix(n, "files-") && strings.HasSuffix(n, ".json") {
+			journal = n
+		}
+	}
+	return undoPlan(filepath.Join(dir, journal))
 }

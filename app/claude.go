@@ -27,11 +27,12 @@ type rpcIn struct {
 	Type   string
 	Path   string
 	Words  []string
+	ID     int64 // номер розкладання
 }
 
 var (
 	aiSlots = make(chan struct{}, 2)
-	plan    *tidyPlan
+	tidying tidyDesk
 )
 
 func findClaude() string {
@@ -160,23 +161,20 @@ func hidden(p string) bool {
 	return e != nil || a&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0
 }
 func files(q rpcIn) map[string]any {
-	journal := filepath.Join(dir, "files.json")
 	switch q.Op {
 	case "plan":
 		root := folder(q.Dir)
-		p, e := makePlan(root, hidden)
+		p, e := tidying.plan(root, hidden)
 		if root == "" || e != nil {
 			return map[string]any{"err": "fail"}
 		}
-		plan = p
 		logf("файли: у плані %d", p.Total)
 		return map[string]any{"plan": p}
 	case "do": // лише те, що було показано в плані
-		if plan == nil {
+		n, bad, ok := tidying.do(dir, q.ID)
+		if !ok {
 			return map[string]any{"err": "old"}
 		}
-		n, bad := applyPlan(plan, journal)
-		plan = nil
 		logf("файли: розкладено %d, не вийшло %d", n, len(bad))
 		return map[string]any{"n": n, "bad": bad}
 	case "find": // лише читає назви й дати
@@ -201,7 +199,7 @@ func files(q rpcIn) map[string]any {
 		}
 		return map[string]any{"ok": true}
 	case "undo":
-		n, bad := undoPlan(journal)
+		n, bad := tidying.undo(dir, q.ID)
 		logf("файли: повернуто %d, не вийшло %d", n, len(bad))
 		return map[string]any{"n": n, "bad": bad}
 	}

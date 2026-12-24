@@ -123,3 +123,38 @@ func TestTidyOwnDir(t *testing.T) {
 		t.Fatal("своя порожня тека лишилася")
 	}
 }
+
+// Стіл чекає на «так», а тим часом складено план завантажень: «так» столу не має рухати завантаження
+func TestTidyTwo(t *testing.T) {
+	a, b, dir, desk := t.TempDir(), t.TempDir(), t.TempDir(), tidyDesk{}
+	os.WriteFile(filepath.Join(a, "стіл.png"), nil, 0o644)
+	os.WriteFile(filepath.Join(b, "завантажене.zip"), nil, 0o644)
+	here := func(d, n string) bool { _, ok := names(d)[n]; return ok }
+	p, _ := desk.plan(a, nil)
+	q, _ := desk.plan(b, nil)
+	if n, _, ok := desk.do(dir, p.ID); !ok || n != 1 || !here(a, "Картинки/стіл.png") || !here(b, "завантажене.zip") {
+		t.Fatal(n, ok, names(a), names(b))
+	}
+	if _, _, ok := desk.do(dir, p.ID); ok {
+		t.Fatal("той самий план двічі")
+	}
+	if n, _, ok := desk.do(dir, q.ID); !ok || n != 1 {
+		t.Fatal(n, ok)
+	}
+	if n, _ := desk.undo(dir, p.ID); n != 1 || !here(a, "стіл.png") || !here(b, "Архіви/завантажене.zip") {
+		t.Fatal(n, names(a), names(b))
+	}
+	if n, _ := desk.undo(dir, p.ID); n != 0 {
+		t.Fatal("повернуто чуже")
+	}
+	p, _ = desk.plan(a, nil) // сторінка номера не назвала: спершу останнє, тоді попереднє, нічого не губиться
+	desk.do(dir, 0)
+	desk.plan(t.TempDir(), nil)
+	desk.do(dir, 0) // порожнє розкладання не заступає справжнього
+	if n, _ := desk.undo(dir, 0); n != 1 || !here(a, "стіл.png") {
+		t.Fatal(n, names(a))
+	}
+	if n, _ := desk.undo(dir, 0); n != 1 || !here(b, "завантажене.zip") {
+		t.Fatal(n, names(b))
+	}
+}
