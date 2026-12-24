@@ -774,19 +774,6 @@ func saveConf() {
 }
 
 /* ---------- Погода за вікном: open-meteo, без ключів і реєстрації ---------- */
-func get(u string, v any) error {
-	c := http.Client{Timeout: 12 * time.Second}
-	r, e := c.Get(u)
-	if e != nil {
-		return e
-	}
-	defer r.Body.Close()
-	b, e := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if e != nil {
-		return e
-	}
-	return json.Unmarshal(b, v)
-}
 func weather(zone string) any {
 	lat, lon, place := 0.0, 0.0, ""
 	switch zone {
