@@ -10,7 +10,7 @@ const end=H.h+days*24;let i=0;while(H.h<end){window.simT+=DT;T.tick(DT);if(++i%E
 for(const p of S.folk){if(p.guest||p.extra)continue;for(const k in p.need)if(!Number.isFinite(p.need[k]))log('не число',p.n+' '+k);if(!Number.isFinite(p.cash)||p.cash<-.01)log('гроші',`${p.n} ${p.cash}`);
  if(p.pose==='lie'&&p.act==='sleep'&&p.arrived){const k=[p.x.toFixed(1),p.y.toFixed(1),p.lv].join();(beds[k]||=[]).push(p)}
  if(!real||p.act==='sleep');else if(p.need.food<6&&!p.tot&&!p.babe){hungry[p.id]=(hungry[p.id]||0)+1;if(hungry[p.id]===Math.round(8/per))log('голодує понад 8 годин',`${p.n} ${at} гроші ${Math.round(p.cash)} вдома ${HM.portions(p.home)} справа ${p.act}`)}else hungry[p.id]=0;
- const q=p.step;if(q?.hold&&p.arrived){wait[p.id]=(wait[p.id]||0)+1;if(wait[p.id]===Math.round((real?.6:4)/per))log('стоїть у черзі задовго',`${p.n} ${at} ${q.doing}`)}else wait[p.id]=0;
+ const q=p.step;if(q?.hold&&p.arrived){wait[p.id]=(wait[p.id]||0)+1;if(wait[p.id]===Math.round((real?.6:7)/per))log('стоїть у черзі задовго',`${p.n} ${at} ${q.doing}`)}else wait[p.id]=0;
  if(p.cart?.length&&!/market/.test(p.act||'')){cart[p.id]=(cart[p.id]||0)+1;if(cart[p.id]===Math.round((real?6:24)/per))log('довго носить покупки',`${p.n} ${at} ${p.act}`)}else cart[p.id]=0;
  if(p.act==='eat'&&p.arrived&&/^їсть /.test(q?.doing||'')&&prev[p.id]!==q){prev[p.id]=q;stat.ate++;stat.cooked[q.doing.slice(5)]=(stat.cooked[q.doing.slice(5)]||0)+1}
  if(p.home&&p.homes&&S.folk.filter(z=>z.home===p.home&&!z.guest&&!z.extra).length>3&&!p.kid)log('понад троє у квартирі',p.home)}

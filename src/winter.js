@@ -17,7 +17,7 @@ function snowy(m, key, lo, hi) { const prev = m.onBeforeCompile; m.customProgram
   #endif
   vLp = q_.xz; vWp = (modelMatrix * q_).xyz; vWn = normalize(mat3(modelMatrix) * n_);`); s.fragmentShader = 'varying vec3 vWp, vWn; varying vec2 vLp; uniform sampler2D uM;' + K.COVER + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   float cv = cover(vLp + vWp.y * .7, uSn); ${key === 'snowB' ? 'float ice = smoothstep(1.0, 1.06, diffuseColor.b / max(.001, diffuseColor.r)) * smoothstep(.06, .16, diffuseColor.b); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .15, .115) * (.35 + diffuseColor.g), ice * (1. - cv));' : ''}
-  float sn = cv * smoothstep(${lo}, ${hi}, normalize(vWn).y + sin(vWp.x * 3.1 + vWp.z * 2.3) * .05 + sin(vWp.z * 5.7 - vWp.x * 1.9) * .05) * texture2D(uM, (vWp.xz + ${O}.) / ${SZ}.).r;
+  float sn = cv * smoothstep(${lo}, ${hi}, normalize(vWn).y + sin(vLp.x * 3.1 + vLp.y * 2.3) * .02 + sin(vLp.y * 5.7 - vLp.x * 1.9) * .02) * texture2D(uM, (vWp.xz + ${O}.) / ${SZ}.).r;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.71, .79, .89), sn * .96);`); }; m.needsUpdate = true; }
 
 /* Шар снігу на землі лежить окремо від землі: тане, і видно, що під ним */
@@ -26,7 +26,7 @@ export function base() {
   mask = document.createElement('canvas'); mask.width = mask.height = SZ * M; mg = mask.getContext('2d'); mg.fillStyle = '#fff'; mg.fillRect(0, 0, SZ * M, SZ * M); mg.fillStyle = '#000'; for (const [x, y, w, h] of IN) mg.fillRect((x + O) * M, (y + O) * M, w * M, h * M); mg.fillRect((38.9 + O) * M, (83.1 + O) * M, 5.4 * M, 5.4 * M); tex = new THREE.CanvasTexture(mask); tex.flipY = false; K.wx.M.value = tex;
 }
 export function before() {
-  snowy(K.surface, 'snowA', '.5', '.7'); snowy(K.leafMat, 'snowB', '.25', '.75');
+  snowy(K.surface, 'snowA', '.62', '.71'); snowy(K.leafMat, 'snowB', '.25', '.75');
   const fro = (n, a, b, c, r, d = '#8fa3b5', l = '#eef4f8') => t => { K.trunk(t, a, .12, '#5a4a42', .08); K.crown(t, K.cloud(n, 0, b, 0, c, c * .95), d, l, r); };
   K.TREES.frost = fro(26, 1.4, 2.05, .62, .32); K.TREES.frost2 = t => { K.trunk(t, 1.5, .15, '#5a4a42'); K.crown(t, [...K.cloud(20, 0, 2.1, 0, .72, .55), ...K.cloud(9, -.45, 1.7, .25, .4, .28), ...K.cloud(9, .45, 1.8, -.2, .42, .3)], '#8798ab', '#e9f0f6', .36); };
   K.TREES.bare = t => { const twig = (x, z, y, a, up, l, r, d) => { const v = new THREE.Vector3(Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up)), g = new THREE.CylinderGeometry(r * .65, r, l, 5); g.translate(0, l / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v)); g.translate(x, z, y); t.put(g, d ? '#5d4a40' : '#4e3e36', () => 1); if (d < 3) for (let i = 0; i < (d ? 3 : 5); i++) twig(x + v.x * l * (.98 - i * .12), z + v.y * l * (.98 - i * .12), y + v.z * l * (.98 - i * .12), a + i * TAU / (d ? 3 : 5) + d * .7, d ? up * .75 + .15 : .75 - i * .04, l * (d ? .66 : .52), Math.max(.028, r * .6), d + 1); }; twig(0, 0, 0, 0, 1.5, 1.45, .1, 0); };
