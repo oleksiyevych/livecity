@@ -106,3 +106,20 @@ func TestTidyLong(t *testing.T) {
 		t.Fatal("вічний цикл")
 	}
 }
+
+// Порожня тека «Картинки» була в господаря й до розкладання: повернення не має її стерти
+func TestTidyOwnDir(t *testing.T) {
+	d, j := t.TempDir(), filepath.Join(t.TempDir(), "j.json")
+	os.Mkdir(filepath.Join(d, "Картинки"), 0o755)
+	os.WriteFile(filepath.Join(d, "a.png"), nil, 0o644)
+	os.WriteFile(filepath.Join(d, "b.pdf"), nil, 0o644)
+	p, _ := makePlan(d, nil)
+	applyPlan(p, j)
+	undoPlan(j)
+	if _, e := os.Stat(filepath.Join(d, "Картинки")); e != nil {
+		t.Fatal("теку господаря стерто")
+	}
+	if _, e := os.Stat(filepath.Join(d, "Документи")); e == nil {
+		t.Fatal("своя порожня тека лишилася")
+	}
+}

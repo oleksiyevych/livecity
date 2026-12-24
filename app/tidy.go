@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-type moved struct{ From, To string }
+type moved struct {
+	From, To string
+	Made     bool `json:",omitempty"` // теку призначення створило саме це розкладання
+}
 type group struct {
 	Name  string   `json:"name"`
 	N     int      `json:"n"`
@@ -74,7 +77,7 @@ func makePlan(root string, skip func(string) bool) (*tidyPlan, error) {
 			g.Files = append(g.Files, f.Name())
 		}
 		p.Total++
-		p.moves = append(p.moves, moved{path, filepath.Join(root, k, f.Name())})
+		p.moves = append(p.moves, moved{From: path, To: filepath.Join(root, k, f.Name())})
 	}
 	for _, k := range kinds {
 		if g := at[k.name]; g != nil {
@@ -136,11 +139,16 @@ func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
 		}
 		return 0, failed
 	}
+	made := map[string]bool{}
 	for _, m := range p.moves {
 		if _, e := os.Lstat(m.From); e != nil {
 			continue
 		}
-		os.MkdirAll(filepath.Dir(m.To), 0o755)
+		to := filepath.Dir(m.To)
+		if _, e := os.Lstat(to); os.IsNotExist(e) && os.MkdirAll(to, 0o755) == nil {
+			made[to] = true
+		}
+		m.Made = made[to]
 		if m.To = freeName(m.To); m.To == "" {
 			failed = append(failed, filepath.Base(m.From))
 			continue
@@ -179,7 +187,9 @@ func undoPlan(journal string) (done int, failed []string) {
 			continue
 		}
 		done++
-		os.Remove(filepath.Dir(m.To)) // лише порожню теку
+		if m.Made { // лише порожню теку й лише свою
+			os.Remove(filepath.Dir(m.To))
+		}
 	}
 	if len(rest) > 0 {
 		slices.Reverse(rest)
