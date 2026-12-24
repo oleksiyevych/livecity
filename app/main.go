@@ -997,8 +997,12 @@ func restart() {
 	if mode == "wall" {
 		a = append(a, "--wall")
 	}
+	if e := exec.Command(exe, a...).Start(); e != nil { // новий файл не запускається, скажімо, його забрав антивірус: не лишати стіл без міста
+		logf("оновлення: нова версія не запускається: %v", e)
+		fresh = ""
+		return
+	}
 	quitting = true
-	exec.Command(exe, a...).Start()
 	call("DestroyWindow", hwnd)
 }
 
