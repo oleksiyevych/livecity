@@ -5,7 +5,7 @@ import * as TR from './traffic.js';
 import * as CT from './city.js';
 import * as EV from './events.js';
 import * as P from './people.js';
-import {S, ACT, start, free, pair, meet, tell, say, note, rnd, one, yes, workOf, after, whyShut} from './life.js';
+import {S, ACT, start, free, pair, meet, tell, say, note, rnd, one, yes, workOf, after, whyShut, hooks} from './life.js';
 import {PL} from './places.js';
 const {clamp, view} = K, TAU = Math.PI * 2;
 export const G = {on: false, keys: new Set(), hold: null, opts: [], target: null, drive: null, quest: null, follow: true, onChange: null, talk: null, fp: null, joy: null};
@@ -61,7 +61,7 @@ export function options(dt) {
     for (const l of N.links) if (l.kind === 'lift' && l.a.lv === me.lv && me.lv && dist(l.a, me) < 1.9) add(dist(l.a, me), l.k === 1 ? 'Вийти надвір' : 'Ліфт униз', () => ride(l)); if (!me.lv && dist(car, me) < 3.2) add(dist(car, me) - 1, 'Сісти за кермо', enterCar); }
   o.sort((a, b) => a.d - b.d); const act = o.filter(q => q.f), no = o.filter(q => !q.f); return G.opts = [...act.slice(0, 4), ...no.slice(0, act.length > 2 ? 0 : 1)].map((q, i) => ({...q, key: q.f ? ['E', '2', '3', '4'][i] : ''})); }
 export function ride(l) { stand(); me.control = false; me.tr = {link: l, t: 0}; }
-export function doAct(k, s) { if (!me.control) stand(); const a = ACT[k], keep = me.carry; me.control = false; me.paid = 0; const dur = {sleep: 8, work: 4, cinema: 2, cafe: 2, bench: 4, tv: 3, skate: 6, gym: 2, party: 3, books: 2, mallBench: 3}[k] || a.dur; if (!start(me, k, {spot: s, steps: [{s, dur, pose: s.pose, carry: s.carry || a.carry || (k !== 'sleep' && keep) || 0}]})) me.control = true; me.after = k; }
+export function doAct(k, s) { if (!me.control) stand(); const a = ACT[k], keep = me.carry; me.control = false; me.paid = 0; const dur = {sleep: 8, work: 4, cinema: 2, cafe: 2, bench: 4, tv: 3, skate: 6, gym: 2, party: 3, books: 2, mallBench: 3}[k] || a.dur; const law = k === 'market' || k === 'eat' ? hooks.steps?.(me, k, (s, o = {}) => ({s, dur, pose: s.pose, carry: s.carry || a.carry, ...o})) : null; if (law) { if (k === 'market') { law.pop(); if (!me.homes) return; } if (!law.length) { G.toast?.('Холодильник порожній. Час до «Кошика»'); me.control = true; return; } } if (!start(me, k, law ? {steps: law} : {spot: s, steps: [{s, dur, pose: s.pose, carry: s.carry || a.carry || (k !== 'sleep' && keep) || 0}]})) me.control = true; me.after = k; }
 export const bond = (id, v) => { const k = [id, me.id].sort().join(); S.rel[k] = clamp((S.rel[k] || 0) + v, -50, 100); return S.rel[k]; };
 export const relTo = p => S.rel[pair(p, me)] || 0;
 
