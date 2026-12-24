@@ -1,5 +1,6 @@
 # Запускає програму на справжній Windows, чекає першого кадру за журналом і робить знімки екрана
 param([string]$Exe, [string]$Out = 'shots', [switch]$Update, [string]$Want = '')
+if ($env:GITHUB_ACTIONS -ne 'true') { Write-Host 'Лише для GitHub Actions: перевірка назавжди стирає файли з робочого столу й закриває Блокнот без збереження'; exit 1 }
 $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Drawing, System.Windows.Forms; New-Item -ItemType Directory -Force $Out | Out-Null
 $log = "$env:LOCALAPPDATA\LiveCity\log.txt"; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--enable-unsafe-swiftshader --ignore-gpu-blocklist'
 $k = 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
