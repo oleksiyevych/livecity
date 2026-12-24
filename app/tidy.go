@@ -3,10 +3,12 @@ package main
 // Лад у теці: план, розкладання й повернення назад. Нічого не видаляє й не переписує.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -92,17 +94,54 @@ func freeName(to string) string { // не переписувати однойм�
 	}
 }
 
+// Журнал: рядок на кожен крок. Обірваний запис псує лише останній рядок, а не весь журнал
+func readJournal(path string) (l []moved, e error) {
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return nil, e
+	}
+	if bytes.HasPrefix(b, []byte("[")) || bytes.HasPrefix(b, []byte("null")) { // журнал старих версій: один список
+		e = json.Unmarshal(b, &l)
+		return l, e
+	}
+	for _, s := range bytes.Split(b, []byte("\n")) {
+		var m moved
+		if json.Unmarshal(s, &m) == nil && m.From != "" && m.To != "" {
+			l = append(l, m)
+		}
+	}
+	return l, nil
+}
+func writeJournal(path string, l []moved) error { // цілий старий журнал лишається, доки не записано цілий новий
+	var b []byte
+	for _, m := range l {
+		s, _ := json.Marshal(m)
+		b = append(append(b, s...), '\n')
+	}
+	if e := os.WriteFile(path+".new", b, 0o644); e != nil {
+		return e
+	}
+	return os.Rename(path+".new", path)
+}
+
 // Кожен крок одразу записано в журнал, тож повернути можна й після збою
 func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
 	var l []moved
+	w, e := os.Create(journal)
+	if e != nil { // без журналу не розкладати
+		for _, m := range p.moves {
+			failed = append(failed, filepath.Base(m.From))
+		}
+		return 0, failed
+	}
 	for _, m := range p.moves {
 		if _, e := os.Lstat(m.From); e != nil {
 			continue
 		}
 		os.MkdirAll(filepath.Dir(m.To), 0o755)
 		m.To = freeName(m.To)
-		b, _ := json.Marshal(append(l, m))
-		if os.WriteFile(journal, b, 0o644) != nil {
+		b, _ := json.Marshal(m)
+		if _, e := w.Write(append(b, '\n')); e != nil {
 			failed = append(failed, filepath.Base(m.From))
 			break
 		}
@@ -112,17 +151,18 @@ func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
 		}
 		l = append(l, m)
 	}
-	b, _ := json.Marshal(l)
-	os.WriteFile(journal, b, 0o644)
+	w.Close()
+	if len(failed) > 0 { // викинути кроки, які не вдалися
+		writeJournal(journal, l)
+	}
 	return len(l), failed
 }
 func undoPlan(journal string) (done int, failed []string) {
-	b, e := os.ReadFile(journal)
-	if e != nil {
+	l, e := readJournal(journal)
+	if e != nil { // не прочитався: не стирати
 		return 0, nil
 	}
-	var l, rest []moved
-	json.Unmarshal(b, &l)
+	var rest []moved
 	for i := len(l) - 1; i >= 0; i-- {
 		m := l[i]
 		if _, e := os.Lstat(m.To); e != nil { // файл уже кудись переклали самі
@@ -137,8 +177,8 @@ func undoPlan(journal string) (done int, failed []string) {
 		os.Remove(filepath.Dir(m.To)) // лише порожню теку
 	}
 	if len(rest) > 0 {
-		b, _ = json.Marshal(rest)
-		os.WriteFile(journal, b, 0o644)
+		slices.Reverse(rest)
+		writeJournal(journal, rest)
 	} else {
 		os.Remove(journal)
 	}
