@@ -84,11 +84,13 @@ func makePlan(root string, skip func(string) bool) (*tidyPlan, error) {
 	p.Links = at["Макети"] != nil && at["Картинки"] != nil
 	return p, nil
 }
-func freeName(to string) string { // не переписувати однойменний файл
+func freeName(to string) string { // не переписувати однойменний файл; порожньо, якщо вільної назви не знайти
 	ext := filepath.Ext(to)
 	for i, q := 2, to; ; i++ {
 		if _, e := os.Lstat(q); os.IsNotExist(e) {
 			return q
+		} else if e != nil { // задовга назва чи немає доступу: інші номери не допоможуть
+			return ""
 		}
 		q = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(to, ext), i, ext)
 	}
@@ -139,7 +141,10 @@ func applyPlan(p *tidyPlan, journal string) (done int, failed []string) {
 			continue
 		}
 		os.MkdirAll(filepath.Dir(m.To), 0o755)
-		m.To = freeName(m.To)
+		if m.To = freeName(m.To); m.To == "" {
+			failed = append(failed, filepath.Base(m.From))
+			continue
+		}
 		b, _ := json.Marshal(m)
 		if _, e := w.Write(append(b, '\n')); e != nil {
 			failed = append(failed, filepath.Base(m.From))
@@ -168,7 +173,7 @@ func undoPlan(journal string) (done int, failed []string) {
 		if _, e := os.Lstat(m.To); e != nil { // файл уже кудись переклали самі
 			continue
 		}
-		if os.Rename(m.To, freeName(m.From)) != nil {
+		if to := freeName(m.From); to == "" || os.Rename(m.To, to) != nil {
 			failed = append(failed, filepath.Base(m.To))
 			rest = append(rest, m)
 			continue

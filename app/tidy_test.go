@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 func names(d string) map[string]string {
@@ -76,5 +78,31 @@ func TestTidyCut(t *testing.T) {
 	os.WriteFile(j, []byte(`[{"From":`+strconv.Quote(filepath.Join(d, "c.pdf"))+`,"To":`+strconv.Quote(old)+`}]`), 0o644)
 	if n, bad := undoPlan(j); n != 1 || len(bad) > 0 || names(d)["c.pdf"] != "c.pdf" {
 		t.Fatal(n, bad, names(d))
+	}
+}
+
+// Назва майже найдовша з можливих, і така вже є: «(2)» не вміщається. Пропустити, а не шукати вічно
+func TestTidyLong(t *testing.T) {
+	d, j := t.TempDir(), filepath.Join(t.TempDir(), "j.json")
+	long := strings.Repeat("x", 250) + ".png"
+	os.Mkdir(filepath.Join(d, "Картинки"), 0o755)
+	for n, s := range map[string]string{long: "новий", "Картинки/" + long: "старий", "a.png": "a"} {
+		if e := os.WriteFile(filepath.Join(d, n), []byte(s), 0o644); e != nil {
+			t.Fatal(e)
+		}
+	}
+	p, _ := makePlan(d, nil)
+	end := make(chan bool)
+	go func() {
+		n, bad := applyPlan(p, j)
+		if a := names(d); n != 1 || len(bad) != 1 || a[long] != "новий" || a["Картинки/"+long] != "старий" {
+			t.Error(n, bad)
+		}
+		close(end)
+	}()
+	select {
+	case <-end:
+	case <-time.After(5 * time.Second):
+		t.Fatal("вічний цикл")
 	}
 }
