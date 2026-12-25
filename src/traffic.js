@@ -69,9 +69,10 @@ export function step(dt, walkers) { // walkers: люди на проїзній �
     if (c.stop && c.seg.lane.ax === 'x') { const d = c.stop - c.x; if (d < .25 && d > -2) { lim = 0; c.dwell = (c.dwell || 0) + dt; if (!c.told) { c.told = 1; hooks.bus?.(c); } if (c.dwell > 7) { c.stop = 0; } } else if (d > 0) lim = Math.min(lim, .5 + d * .8); }
     if (c.goal != null) { const d = (c.goal - c.x) * (c.seg.lane?.d || 1); if (d < .4) { lim = 0; if (!c.there) { c.there = 1; c.onThere?.(); } } else lim = Math.min(lim, .6 + d * .9); }
     // хто попереду
-    let gap = 99, ob = null; for (let d = c.L + .7; d < c.L + look + 2 && gap > 90; d += 1.1) { const p = peek(c, d); if (!p) break; const px = p[0] - Math.sin(p[2]) * c.off, py = p[1] + Math.cos(p[2]) * c.off;
-      if (!(c.sir && !c.goalNear)) for (const o of cars) { if (o === c || o.air) continue; const h = o.L - .9; if (near2(px, py, o.x + Math.cos(o.a) * h, o.y + Math.sin(o.a) * h, 1.85) || near2(px, py, o.x - Math.cos(o.a) * h, o.y - Math.sin(o.a) * h, 1.85) || (h > 3 && near2(px, py, o.x, o.y, 1.9))) { gap = d - c.L; ob = o; break; } }
-      if (gap > 90) for (const w of walkers) if (near2(px, py, w.x, w.y, 1.55)) { gap = d - c.L - .5; ob = w; break; } }
+    const far = c.L + look + 8, around = c.sir && !c.goalNear ? [] : cars.filter(o => o !== c && !o.air && near2(c.x, c.y, o.x, o.y, far + o.L)), folk = walkers.filter(w => near2(c.x, c.y, w.x, w.y, far)); // решта міста цієї машини не стосується
+    let gap = 99, ob = null; if (!around.length && !folk.length) peek(c, c.L + look + 1.9); else for (let d = c.L + .7; d < c.L + look + 2 && gap > 90; d += 1.1) { const p = peek(c, d); if (!p) break; const px = p[0] - Math.sin(p[2]) * c.off, py = p[1] + Math.cos(p[2]) * c.off;
+      for (const o of around) { const h = o.L - .9; if (near2(px, py, o.x + Math.cos(o.a) * h, o.y + Math.sin(o.a) * h, 1.85) || near2(px, py, o.x - Math.cos(o.a) * h, o.y - Math.sin(o.a) * h, 1.85) || (h > 3 && near2(px, py, o.x, o.y, 1.9))) { gap = d - c.L; ob = o; break; } }
+      if (gap > 90) for (const w of folk) if (near2(px, py, w.x, w.y, 1.55)) { gap = d - c.L - .5; ob = w; break; } }
     if (ob && !ob.L && c.wait > (c.sir ? 2.5 : 14)) { c.pass = 2.2; c.wait = 0; } if (c.pass > 0) { c.pass -= dt; if (ob && !ob.L) gap = 99; } if (ob && c.ghost > 0 && ob.L) { gap = 99; } if (c.ghost > 0) c.ghost -= dt;
     if (gap < 90) { const f = Math.max(0, gap - 1.5) * 1.5; if (f < lim) { lim = f; why = 'gap'; } }
     // ліворуч: пропустити зустрічних
