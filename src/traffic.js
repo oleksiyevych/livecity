@@ -60,11 +60,12 @@ const near2 = (ax, ay, bx, by, r) => { const dx = ax - bx, dy = ay - by; return 
 export const count = {want: 18};
 const busy = (l, u, r = 9) => cars.some(c => near2(c.x, c.y, l.ax === 'x' ? u : l.c, l.ax === 'x' ? l.c : u, r));
 /* plan.bus: чи час за розкладом, slow: наскільки замело дорогу */
-export const plan = {bus: null, done: null, slow: 0};
+export const plan = {bus: null, done: null, slow: 0, stops: {'1': [39.9], '-1': []}}; /* stops: де стає автобус у кожен бік */ let busQ = [];
+export const busIn = () => busAt; // лише для швидкої доби: за скільки секунд виїде наступний
 let spawnAt = 0, busAt = 12, plowQ = null;
 export function seed(n) { for (let i = 0; i < n * 4 && cars.length < n; i++) { const l = one(LANES), u = rnd(E0 + 4, E1 - 4), c = crossOf(l); if (c.some(([a, b]) => u > a - 5 && u < b + 5) || busy(l, u, 8)) continue; spawn(one(KINDS), l, u); } }
 const KINDS = ['sedan', 'sedan', 'hatch', 'hatch', 'suv', 'suv', 'van', 'taxi', 'sedan', 'police'];
-export const hooks = {bus: null, honk: null, near: null};
+export const hooks = {bus: null, hold: null, honk: null, near: null};
 /* ---------- Маневри поза смугою: виїхати зі стоянки, заїхати, стати заднім ходом ---------- */
 /* Крок маневру: at(s) дає місце й напрям руху, back: задом, wait: чекати, доки можна */
 export const bend = (p0, a0, p1, a1, o) => ({...curve(p0, a0, p1, a1, null, o?.k), ...o}), straight = (p0, p1, o) => { const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]); return {len, at: s => [p0[0] + Math.cos(a) * s, p0[1] + Math.sin(a) * s, a], ...o}; };
@@ -87,14 +88,15 @@ function manStep(c, dt) { const q = c.man[0]; if (q.wait) { if (!q.wait()) { c.v
 
 export function step(dt, walkers) { // walkers: люди на проїзній частині
   T += dt; plowStep(dt); if ((spawnAt -= dt) < 0) { spawnAt = rnd(.5, 1.6); if (cars.filter(c => !c.free).length < count.want) { const l = one([...LANES, ...XL.slice(2, 6), ...XL.slice(2, 6)]), u = l.d > 0 ? E0 : E1; if (!busy(l, u, 10)) spawn(one(KINDS), l, u); } }
-  { const due = plan.bus?.(); if (due ?? (busAt -= dt) < 0) { busAt = rnd(80, 120); if (!busy(XL[3], E0, 14) && !cars.some(c => c.kind === 'bus')) { spawn('bus', XL[3], E0, {straight: 1, stop: 39.9}); plan.done?.(); } } }
+  { const due = plan.bus?.(); if (due ?? (busAt -= dt) < 0) { busAt = rnd(80, 120) * (1 + plan.slow * .5); busQ = [XL[3], XL[5]].filter(l => plan.stops[l.d].length); plan.done?.(); }
+    busQ = busQ.filter(l => { const u = l.d > 0 ? E0 : E1; if (busy(l, u, 14) || cars.some(c => c.kind === 'bus' && !c.free && c.dir === l.d)) return true; const [stop, ...stops] = plan.stops[l.d]; spawn('bus', l, u, {straight: 1, dir: l.d, stop, stops}); return false; }); }
   const halt = cars.filter(c => c.there && c.curb && !c.free), parks = cars.filter(c => c.parks);
   let by = 0; for (const c of [...cars]) { if (c.man) { manStep(c, dt); continue; } if (c.free) continue; if (c.freeze) { c.v = 0; continue; }
     let lim = c.max * (c.kind === 'plow' || c.sir ? 1 : 1 - plan.slow * .45), why = null; const tg = c.goal != null && (!c.gl || c.seg.lane === c.gl) ? (c.goal - (c.gl?.ax === 'y' ? c.y : c.x)) * (c.seg.lane?.d || 1) : null, room = parks.some(o => o !== c && near2(c.x, c.y, o.x, o.y, 26)), look = 3.5 + c.v * 1.15 + (room ? 7 : 0), sir = siren.on && c !== siren.on ? siren.on : null; c.offTo = sir ? .95 : c.kind === 'fire' && c.sir ? -1.5 : c.curb && tg != null && Math.abs(tg) < 13 ? c.curb : c.next?.turn && c.seg.len - c.s < 9 ? 0 : halt.length && c.seg.lane && !c.stop && halt.some(o => o !== c && o.seg.lane === c.seg.lane && (by = o.curb, Math.abs(c.seg.lane.ax === 'x' ? o.x - c.x : o.y - c.y) < 15)) ? by - 1.95 : 0; /* хтось став біля узбіччя: об’їхати */ if (c.gl) c.parks = c.slot_ && tg != null && tg > -1 && tg < 15 ? 1 : 0; if (c.seg.turn) lim = Math.min(lim, 3.4);
     // стоп-лінія
     if (c.seg.node && !c.seg.turn) { const d = c.seg.len - c.s - 3.9 - c.L; if (d > -1 && d < look + 5 && !go(c.seg.lane.ax, ...c.seg.node) && !c.sir) { lim = Math.min(lim, Math.max(0, d) * 1.1); why = 'red'; } if (d < 14 && c.next?.turn) lim = Math.min(lim, 3.8); }
     // зупинка автобуса
-    if (c.stop && c.seg.lane.ax === 'x') { const d = c.stop - c.x; if (d < .25 && d > -2) { lim = 0; c.dwell = (c.dwell || 0) + dt; if (!c.told) { c.told = 1; hooks.bus?.(c); } if (c.dwell > 7) { c.stop = 0; } } else if (d > 0) lim = Math.min(lim, .5 + d * .8); }
+    if (c.stop && c.seg.lane.ax === 'x') { const d = (c.stop - c.x) * c.seg.lane.d; if (d < .25 && d > -2) { lim = 0; c.dwell = (c.dwell || 0) + dt; if (!c.told) { c.told = 1; hooks.bus?.(c); } if (c.dwell > 6 && !hooks.hold?.(c) || c.dwell > 26) { c.stop = c.stops?.shift() || 0; c.dwell = c.told = 0; } } else if (d > 0) lim = Math.min(lim, .5 + d * .8); }
     if (tg != null && !(c.gl && tg < -1.6)) { const d = tg; if (d < .4) { lim = 0; if (!c.there) { c.there = 1; c.onThere?.(); } } else lim = Math.min(lim, .6 + d * .9); }
     // хто попереду
     const far = c.L + look + 8, around = c.sir && !c.goalNear ? [] : cars.filter(o => o !== c && !o.air && near2(c.x, c.y, o.x, o.y, far + o.L)), folk = walkers.filter(w => near2(c.x, c.y, w.x, w.y, far)); // решта міста цієї машини не стосується

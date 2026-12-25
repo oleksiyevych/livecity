@@ -18,4 +18,13 @@ def f(pg):
       T.S.t=22.8;go('marta',null,0,'sleep',at(20,9));
       T.S.t=14;go('olia',21,9,'home',at(94,73),['milk','bread','veg','fruit','meat']);
       T.S.t=14;go('nina',50,8.5,'home',at(94,73));T.S.rate=1;return '\\n  '+o.join('\\n  ')}"""))
-if __name__=='__main__': run(f)
+# Ранок за справжнім часом: хто коли прийшов на роботу сухою дорогою і в замети
+CLOCK="{const D=Date,t0=D.UTC(2026,11,22,5,20);window.simT=0;window.Date=class extends D{constructor(...a){a.length?super(...a):super(t0+window.simT*1000)}static now(){return t0+window.simT*1000}}}"
+def morning(road):
+    def g(pg):
+        print('ранок, снігу на дорозі',road,pg.evaluate("""async road=>{const GP=T.GR.G,S=T.S,L=T.L,o={},way={};T.EV.auto.on=false;let bus=0;for(let i=0;i<4.9*3600/.2;i++){window.simT+=.2;S.road=road;GP.plowAt=1e15;S.snowed=road?1:.1;S.fall=0;T.tick(.2);if(i%4000===0)await new Promise(r=>setTimeout(r,0));for(const p of S.folk){if(p.guest||p.extra)continue;if(p.way&&p.puppet&&p.act==='work')way[p.id]=p.way.kind;const w=L.workOf(p);if(w?.h&&!o[p.id]&&p.atJob&&S.t<w.h[0]+3&&S.t>w.h[0]-1)o[p.id]=[p.n,Math.round((S.t-w.h[0])*60),way[p.id]||'пішки']}}
+          const l=Object.values(o).sort((a,b)=>b[1]-a[1]);return JSON.stringify({прийшли:l.length,'спізнилися понад 3 хв':l.filter(q=>q[1]>3).map(q=>q.join(' ')),вчасно:l.filter(q=>q[1]<=3).map(q=>q.join(' ')),автобусом:T.RD.V.bus||0,таксі:T.RD.V.taxi||0,новини:S.news.filter(n=>/спізн|замело/i.test(n.s)).map(n=>n.t+' '+n.s),записи:S.folk.flatMap(p=>(p.log||[]).filter(q=>/Спізн/.test(q.s)).map(q=>p.n+': '+q.s))},null,1)}""",road))
+    run(g,700,440,url='http://127.0.0.1:8126/index.html',init=CLOCK)
+if __name__=='__main__':
+    if len(sys.argv)<2 or sys.argv[1]!='ранок': run(f)
+    morning(0);morning(.9)
