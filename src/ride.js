@@ -1,0 +1,108 @@
+// Дорога: чим людина дістається туди, куди їй треба. Кожен спосіб коштує часу, сил і грошей, і вона бере той, що їй зараз дешевший.
+// Власне авто завжди десь є: або стоїть на своєму місці, або їде з господарем за кермом.
+import * as K from './kit.js';
+import * as N from './nav.js';
+import * as TR from './traffic.js';
+import * as CT from './city.js';
+import * as L from './life.js';
+import {PL} from './places.js';
+const {S, ACT, hooks, note, rnd, workOf, FEM} = L, {clamp} = K, Q = Math.PI / 2, dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y), byId = id => S.folk.find(p => p.id === id);
+export const hook = {income: null, door: null};
+
+/* ================= Де стають авто ================= */
+/* l, u: смуга й місце на ній, звідки заїжджають; foot: де людина сідає й виходить; enter і leave: маневри (див. manoeuvre у traffic.js) */
+const Y62 = TR.YL.find(l => l.c === 62.3), Y9 = TR.YL.find(l => l.c === 9.5), Y105 = TR.YL.find(l => l.c === 105.5), {bend, straight} = TR;
+const kerb = (id, l, y, at) => { const d = l.d, x = l.c - d * 2.6, u = y + d * 4, k = 1.5; return {id, x, y, a: d * Q, l, u, out: u, at, foot: {x: d > 0 ? x - 1.7 : x + 1.6, y, lv: 0}, enter: () => [bend([l.c, u], -d * Q, [x, y], -d * Q, {k, back: 1, v: 1.5})], leave: () => [bend([x, y], d * Q, [l.c, u], d * Q, {k, v: 2.6, wait: () => TR.clear(l, u, 11, 3)})]}; };
+/* Стоянка біля «Кошика»: по проїзду їде хтось один, решта чекає на вулиці */
+let lane = null; const mouth = () => TR.clear(Y105, 86.2, 13, 1) && TR.green('y', 2, 2, 4.2);
+const bay = (id, x) => { const y = 77.2, far = x > 97; return {id, x, y, a: Q, l: Y105, u: 74.2, out: 86.2, lot: 1, at: 'на стоянці біля «Кошика»', foot: {x: x + .4, y: 80.6, lv: 0},
+  enter: () => [...(x > 100 ? [bend([105.5, 74.2], Q, [x, 84.6], Q)] : far ? [bend([105.5, 74.2], Q, [102.3, 81.6], Q * 1.5), bend([102.3, 81.6], Q * 1.5, [x, 84.7], Q * 1.1)] : [bend([105.5, 74.2], Q, [100.6, 81.8], Math.PI), straight([100.6, 81.8], [x + 5.4, 81.8]), bend([x + 5.4, 81.8], Math.PI, [x, 84.6], Q)]), straight([x, 84.6], [x, y], {back: 1, v: 1.6})],
+  leave: () => far ? [straight([x, y], [x, y + 3.2]), bend([x, y + 3.2], Q, [105.5, 86.2], Q, {wait: mouth})] : [straight([x, y], [x, y + 2.4]), bend([x, y + 2.4], Q, [x + 4.6, 83], 0), straight([x + 4.6, 83], [100.8, 83]), bend([100.8, 83], 0, [105.5, 86.6], Q, {wait: mouth})]}; };
+export const SLOTS = [...[63.2, 68.7, 74.2, 79.7].map((y, i) => kerb('w' + i, Y9, y, 'біля Південного дому')), ...[26.8, 32.3, 37.8].map((y, i) => kerb('n' + i, Y62, y, 'біля «Студії»')), ...[67.7, 73.2, 78.7, 84.2].map((y, i) => kerb('m' + i, Y62, y, 'на вулиці біля «Зерна»')), ...[0, 1, 2, 3, 4, 5].map(i => bay('p' + i, 86.2 + i * 3))];
+const slotOf = id => SLOTS.find(s => s.id === id);
+
+/* ================= Чиє авто ================= */
+/* k: кузов, c: колір, h: де стоїть зазвичай. Їздить лише той, кому далеко: решті машина більше для душі */
+const OWN = {roman: ['hatch', '#c9473a', 'p2'], vira: ['hatch', '#4f8f8a', 'w1'], ostap: ['sedan', '#7a3f36', 'w2'], s7: ['hatch', '#d8a640', 'w0'], andrii: ['sedan', '#4b5257', 'w3'], ivan: ['suv', '#e8e4d8', 'p0'], nazar: ['hatch', '#d9674a', 'm1'], danylo: ['suv', '#8fa9ac', 'm0'], petro: ['sedan', '#33586b', 'm3'], marta: ['hatch', '#2f3b45', 'p4']};
+/* Стан, зберігається як ride. cars[id]: s місце, де стоїть (null, коли в дорозі), to куди їде, at остання поїздка, why навіщо, n скільки їздить, gas ненаплачене пальне */
+export const V = {v: 0, cars: {}}; const run = {}; // run[id]: сама машина в місті
+
+const lamp = (o, on) => { o.dark = on ? 0 : 1; for (const m of o.g.userData.on || []) m.visible = !!on; for (const m of o.g.userData.off || []) m.visible = !on; };
+/* Авто, що стоїть, це нерухоме місто: малюється рідко й кидає справжню тінь. Поїхало, і воно в шарі рухомого */
+function still(o, on) { o.still = on ? 1 : 0; o.setT = on ? .8 : 0; o.g.traverse(m => { if (!m.isMesh) return; m.castShadow = !!on; m.layers.enable(1); on ? m.layers.enable(0) : m.layers.disable(0); }); K.redraw(); }
+const settled = o => { o.setT = 0; o.g.traverse(m => m.isMesh && m.layers.disable(1)); };
+const wall = (s, on) => { if (s.lot) N.add([0, s.x - 1.05, s.y - 2.3, s.x + 1.05, s.y + 2.3], on ? 1 : 0); };
+const taken = (s, me) => Object.keys(V.cars).some(id => id !== me && (V.cars[id].s === s.id || V.cars[id].to === s.id));
+function put(id, s) { const q = V.cars[id], o = run[id]; if (q.s && q.s !== s.id) wall(slotOf(q.s), 0); q.s = s.id; q.to = null; Object.assign(o, {x: s.x, y: s.y, a: s.a, v: 0, man: null, gl: null, goal: null, free: 1, seg: null, slot_: null, parks: 0, off: 0}); lamp(o, 0); still(o, 1); wall(s, 1); }
+/* Вільне місце: найближче, а чуже звичне лише тоді, як іншого поряд немає */
+const spare = (at, me, want) => { const v = s => s.id === want ? -1e3 : dist(s.foot, at) + (Object.keys(V.cars).some(id => id !== me && V.cars[id].h === s.id) ? 16 : 0); return SLOTS.filter(s => !taken(s, me)).sort((a, b) => v(a) - v(b))[0]; };
+
+/* ================= Скільки коштує дорога ================= */
+/* Де людина вийде надвір і де зайде з вулиці */
+const outside = o => { if (!o.lv) return o; const l = N.links.filter(l => l.a.lv === o.lv && !l.b.lv).sort((a, b) => dist(a.a, o) - dist(b.a, o))[0]; return l ? l.b : o; };
+const pace = p => p.sp * (1 - S.road * .3), night = () => S.t > 22 || S.t < 5.5;
+/* Наскільки важко йти саме зараз: торби, негода, ніч, утома, вік */
+const toil = p => 1.05 + (p.cart?.length || 0) * .12 + S.wet * .4 + S.fall * .3 + clamp(((S.temp ?? 0) * -1 - 2) / 30, 0, .3) + (night() ? .25 : 0) + (p.cane ? .8 : 0) + clamp((45 - p.need.rest) / 60, 0, .5);
+const foot = (p, d) => d * .92 / pace(p) * toil(p);
+const HOMEY = /^(sleep|eat|cook|tv|home)$/, IDLE = /^(stroll|jog|photo|shovel|feed|chase|follow|lead|meet|look|call|leave|visit|party)$/;
+const homeward = (p, s) => HOMEY.test(p.act || '') && !!p.homes && s.lv === K.homes[p.home]?.lv && dist(s, K.homes[p.home]) < 22;
+const purpose = (p, s) => p.act === 'work' ? 'на роботу' : homeward(p, s) ? 'додому' : p.act === 'market' ? 'по продукти' : 'у справах';
+const drivable = () => S.road <= .62;
+
+/* Своїм авто: дійти до нього, доїхати, поставити й дійти. Увечері авто забирають додому, а не лишають будь-де */
+function byCar(p, a, b, s) { const q = V.cars[p.id], o = run[p.id]; if (!q?.s || !o || !drivable() || p.cash < 3 || p.need.rest < 9 || p.kid || p.pet && !p.pet.lost) return null; const from = slotOf(q.s), walk = dist(a, from.foot); if (walk > 62) return null; const home = homeward(p, s), to = spare(b, p.id, home && dist(slotOf(q.h).foot, b) < 40 ? q.h : null); if (!to || to === from) return null; const end = dist(to.foot, b), road = TR.far(from.l, from.out, to.l, to.u); if (!isFinite(road)) return null;
+  const cost = foot(p, walk + end) + 9 + road / (4.4 * (1 - S.road * .45)) * .32 + (snowed(q) ? 10 : 0) - (home && dist(from.foot, b) > 45 ? 48 : p.act === 'work' ? 6 : 0); return {kind: 'car', cost, from, to, id: p.id, at: from.foot, st: 'walk'}; }
+/* Авто простояло під снігом: спершу відкопати */
+const snowed = q => S.snowed > .45 && S.fall > .1 && L.S.tick - (q.still ?? -1e9) > (S.real ? 1800 : 60);
+
+/* ================= Рушити ================= */
+/* Викликає next() у life.js, коли людина йде робити наступну справу. true: дорогу вже вибрано */
+hooks.go = (p, s) => { if (p.trip && p.puppet) return true; /* уже їде: куди йти далі, вирішить, коли вийде */ p.trip = null; if (!V.v || p.guest || p.extra || p.tot || p.babe || p.puppet || p.manual || p.control || p.pram || p.foot || p.sick || !p.act || IDLE.test(p.act) || p.act === 'work' && p.atJob || p.lv && p.lv === s.lv || S.folk.some(q => q.esc?.a === p)) return false;
+  const a = outside(p), b = outside(s), d = dist(a, b); if (d < 38) return false; const l = [byCar(p, a, b, s)].filter(Boolean).sort((x, y) => x.cost - y.cost)[0]; if (!l || l.cost >= foot(p, d)) return false;
+  const r = N.route(p, {...l.at, lv: 0}, p.seed); if (!r) return false; l.why = purpose(p, s); p.trip = l; p.path = [...r, {trip: l, x: l.at.x, y: l.at.y, lv: 0}]; return true; };
+/* Дійшов туди, звідки поїде */
+hooks.board = (p, t) => { if (p.trip !== t || !START[t.kind](p, t)) { p.trip = null; if (p.goal) L.walkTo(p, p.goal); return; } p.moving = false; p.pose = 'stand'; p.puppet = ride; };
+const ride = (p, dt) => { const t = p.trip; p.moving = false; if (!t) return off(p); t.t = (t.t || 0) + dt; STEP[t.kind](p, t, dt); };
+/* Приїхали: далі пішки до тієї самої справи */
+function off(p, at) { p.trip = null; if (p.puppet === ride) p.puppet = null; p.hidden = false; p.pose = ''; if (at) { p.x = at.x; p.y = at.y; } p.lv = 0; p.z = N.grids[0].z; if (N.solid(0, p.x, p.y)) { const c = N.nearest(0, p.x, p.y, 12), g = N.grids[0]; if (c >= 0) { p.x = g.x + (c % g.w + .5) * N.Q; p.y = g.y + ((c / g.w | 0) + .5) * N.Q; } } if (p.pet) Object.assign(p.pet, {x: p.x, y: p.y}); if (p.goal && !p.control) L.walkTo(p, p.goal); else { p.act = null; p.path = []; } }
+/* Перебили дорогою (узяв керування гравець, сталася подія): поїздка закінчується одразу, авто стоїть там, куди їхало */
+export function quit(p) { const t = p.trip; if (!t) return; if (p.puppet !== ride) { p.trip = null; return; } p.goal = null; END[t.kind]?.(p, t); }
+hooks.quit = quit;
+
+const START = {}, STEP = {}, END = {};
+START.car = (p, t) => { const q = V.cars[p.id]; if (q.s !== t.from.id || !drivable()) return false; if (taken(t.to, p.id)) { const b = outside(p.goal || p), n = spare(b, p.id); if (!n || dist(n.foot, b) > 45 || n === t.from) return false; t.to = n; } q.to = t.to.id; t.st = snowed(q) ? 'dig' : 'in'; t.t = 0; return true; };
+STEP.car = (p, t, dt) => { const q = V.cars[p.id], o = run[p.id];
+  if (t.st === 'dig') { p.pose = 'sweep'; p.carry = 'broom'; p.face = [o.x - p.x, o.y - p.y]; if (t.t > (S.real ? 40 : 4)) { p.carry = p.cart?.length ? 'bag' : 0; t.st = 'in'; t.t = 0; t.dug = 1; } return; }
+  if (t.st === 'in') { p.pose = 'stand'; p.face = [o.x - p.x, o.y - p.y]; if (t.t < .7) return; p.hidden = true; if (t.t < .8) { lamp(o, 1); K.redraw(); } if (t.t < 1.6 || t.from.lot && lane && lane !== p.id) return; if (t.from.lot) lane = p.id; wall(t.from, 0); still(o, 0); q.s = null; q.at = Date.now(); q.t = L.hhmm(); q.why = t.why; q.from = t.from.id; q.n = (q.n || 0) + 1; t.st = 'go'; p.x = o.x; p.y = o.y;
+    TR.manoeuvre(o, t.from.leave(), () => { if (lane === p.id) lane = null; TR.joins(o, t.from.l, t.from.out); TR.drives(o, t.to.l, t.to.u, () => { t.st = 'park'; t.t = 0; }, {slot_: 1}); }, 1); return; }
+  p.hidden = true; p.x = o.x; p.y = o.y; p.lv = 0; p.z = N.grids[0].z; p.walk = 0;
+  if (t.st === 'park') { if (t.to.lot ? lane && lane !== p.id : !TR.clear(t.to.l, t.to.y, 4.4, 0, o) && t.t < 25) return; if (t.to.lot) lane = p.id; t.st = 'back'; o.gl = null; o.goal = null; TR.manoeuvre(o, t.to.enter(), () => { if (lane === p.id) lane = null; arrive(p, t); }); } };
+END.car = (p, t) => { if (lane === p.id) lane = null; if (V.cars[p.id].to) arrive(p, t); else off(p); };
+function arrive(p, t) { const q = V.cars[p.id]; put(p.id, t.to); q.still = S.tick; q.gas = (q.gas || 0) + TR.far(t.from.l, t.from.out, t.to.l, t.to.u) * .006 + .3; if (q.gas > 14 && p.cash > 20) { const v = Math.round(q.gas); p.cash -= v; q.gas = 0; hook.income?.(v * .05); note(p, `${FEM(p, 'Заправив|Заправила')} авто, ${v} €`); } off(p, t.to.foot); }
+
+/* ================= Плин часу ================= */
+export function step(dt, me) { for (const id in run) { const o = run[id]; if (o.setT > 0 && (o.setT -= dt) <= 0) settled(o); } mine(dt, me); }
+/* Авто Романа може взяти й сам господар. Покинуте будь-де саме повертається на вільне місце */
+let idle = 0; function mine(dt, driving) { const q = V.cars.roman, o = run.roman; if (!q || !o || o.seg || o.man || byId('roman')?.trip && !q.s) return; if (driving) { idle = 0; if (q.s) { wall(slotOf(q.s), 0); q.s = null; still(o, 0); } return; } if (q.s) return; const s = SLOTS.filter(s => !taken(s, 'roman')).sort((a, b) => dist(a, o) - dist(b, o))[0]; if (s && dist(s, o) < 2.6) return put('roman', s); if ((idle += dt) > 25) put('roman', spare({x: 90, y: 77}, 'roman', q.h)); }
+
+/* ================= Старт і збереження ================= */
+export function init(sv, car, gap) { if (sv?.v) Object.assign(V, sv); for (const id in OWN) { const [k, c, h] = OWN[id], q = V.cars[id] ||= {n: 0}; Object.assign(q, {k, c, h}); q.still = gap < 1 && sv?.v ? S.tick : null; let o = id === 'roman' ? car : null; if (!o) { const g = CT.vehicle(k, c, {both: 1}); K.scene.add(TR.dyn(g)); o = {id: -1 - Object.keys(run).length, kind: k, g, L: g.userData.L, v: 0, x: 0, y: 0, a: 0, s: 0, off: 0, wait: 0, seg: null, free: 1}; TR.cars.push(o); } Object.assign(o, {own: 1, who: id, max: 5}); run[id] = o; } place(gap); V.v = 1; }
+/* Розставити авто туди, де вони мають бути о цій годині: господар на роботі, і машина десь біля роботи; решта на своїх місцях */
+export function place(gap = 1e9) { const ids = Object.keys(run), was = Object.fromEntries(ids.map(id => [id, V.cars[id].to || V.cars[id].s])); for (const id of ids) { const q = V.cars[id]; if (q.s) wall(slotOf(q.s), 0); q.s = q.to = null; }
+  for (const id of ids) { const p = byId(id), q = V.cars[id], keep = slotOf(was[id]); let s = null; if (gap < 1 && keep && !taken(keep, id)) s = keep; else if (p && p.act === 'work' && p.goal && p.homes) { const a = outside({...K.homes[p.home], x: K.homes[p.home].x + 4, y: K.homes[p.home].y + 7}), b = outside(p.goal); q.s = q.h; const t = !taken(slotOf(q.h), id) && dist(a, b) > 38 && byCar({...p, lv: 0, act: 'work'}, a, b, p.goal); q.s = null; if (t && t.cost < foot(p, dist(a, b))) s = t.to; } put(id, s && !taken(s, id) ? s : spare(slotOf(q.h), id, q.h)); settled(run[id]); } }
+export const state = () => ({v: 1, cars: V.cars});
+
+/* ================= Телефон повторює ноутбук ================= */
+const r2 = v => Math.round(v * 100) / 100;
+export const rows = () => Object.keys(run).map(id => { const o = run[id]; return [id, r2(o.x), r2(o.y), r2(Math.atan2(Math.sin(o.a), Math.cos(o.a))), (o.still ? 1 : 0) | (o.dark ? 2 : 0), V.cars[id].s || 0]; });
+export function snap(l) { for (const [id, x, y, a, f, s] of l) { const o = run[id]; if (!o) continue; if (!!o.still !== !!(f & 1)) still(o, f & 1); if ((V.cars[id].s || 0) !== s) { if (V.cars[id].s) wall(slotOf(V.cars[id].s), 0); if (s) wall(slotOf(s), 1); V.cars[id].s = s || null; } lamp(o, !(f & 2)); const jump = Math.hypot(o.x - x, o.y - y) > 9; o.mir = {x0: jump ? x : o.x, y0: jump ? y : o.y, a0: o.a, x, y, a, t: 0}; } }
+export function mirror(dt) { for (const id in run) { const o = run[id], q = o.mir; if (o.setT > 0 && (o.setT -= dt) <= 0) settled(o); if (!q || q.t > .6) continue; q.t += dt; const u = Math.min(1, q.t / .55), d = Math.atan2(Math.sin(q.a - q.a0), Math.cos(q.a - q.a0)); o.x = q.x0 + (q.x - q.x0) * u; o.y = q.y0 + (q.y - q.y0) * u; o.a = q.a0 + d * u; if (o.still && u === 1) K.redraw(); } }
+export function take(o) { if (!o?.v) return; for (const id in o.cars) if (V.cars[id]) { const {s, ...q} = o.cars[id]; Object.assign(V.cars[id], q); } }
+/* Ноутбук заснув: далі місто на телефоні живе саме, і хто був у дорозі, той уже приїхав */
+export function free() { lane = null; for (const p of S.folk) p.trip = null; for (const id in run) { run[id].mir = null; const q = V.cars[id]; if (!q.s) put(id, slotOf(q.to) && !taken(slotOf(q.to), id) ? slotOf(q.to) : spare(slotOf(q.h), id, q.h)); q.to = null; } }
+
+/* ================= Картка авто ================= */
+export const tripText = p => { const t = p.trip; if (!t || !(p.puppet === ride || p.path.at(-1)?.trip === t)) return ''; if (t.kind === 'car') return t.st === 'walk' ? `іде до свого авто, їхатиме ${t.why}` : t.st === 'dig' ? 'відкопує авто зі снігу' : `їде ${t.why} своїм авто`; return ''; };
+hooks.ride = tripText;
+export function about(id) { const q = V.cars[id], p = byId(id); if (!q || !p) return []; const s = slotOf(q.s), t = p.trip; return [['Чиє', `${p.n}, ${p.job}.`], ['Де', s ? `Стоїть ${s.at}.` : t ? `${p.n} ${tripText(p)}.` : 'У дорозі.', s && snowed(q) ? 'Замело, перед дорогою доведеться відкопати.' : ''], ['Остання поїздка', q.at ? `${new Date(q.at).toDateString() === new Date().toDateString() || !S.real ? 'Сьогодні' : new Date(q.at).toLocaleDateString('uk-UA', {day: 'numeric', month: 'long'})} о ${q.t}, ${q.why}.` : 'Давно нікуди не їздило.', q.n ? `Усього поїздок: ${q.n}.` : ''], ...(drivable() ? [] : [['Дорога', 'Замело. Поки не розчистять, ніхто не виїде.']])]; }
+export {put, slotOf}; export const carOf = id => run[id], tow = () => put('roman', spare({x: 90, y: 77}, 'roman', V.cars.roman.h));

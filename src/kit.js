@@ -209,7 +209,7 @@ float n_(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); r
 float patch_(vec2 p) { return .15 + .7 * (n_(p * .33) * .62 + n_(p * 1.7 + 9.) * .38); }
 float cover(vec2 p, float k) { float n = patch_(p); return smoothstep(n - .02, n + .16, k * 1.02); }
 `;
-const LAY = 'vec4 sl = texture2D(uL, (q - vec2(-26.)) / 148.); if (sl.a > .01) { vec3 sc = pow(sl.rgb / sl.a, vec3(2.2)); diffuseColor.rgb = mix(diffuseColor.rgb, sc, min(1., sl.a * 1.15) * cover(q, uSn) * out_); }', BAND = 'float rd = max(max(step(8., q.x) * step(q.x, 14.), step(58., q.x) * step(q.x, 66.)), step(104., q.x) * step(q.x, 110.)), rb = max(max(step(10., q.y) * step(q.y, 16.), step(46., q.y) * step(q.y, 57.)), step(90., q.y) * step(q.y, 96.)); rd = max(rd, step(85., q.x) * step(q.x, 103.6) * step(74.6, q.y) * step(q.y, 87.) * .8); float across = rb > .5 ? q.y : q.x;';
+const LAY = 'vec4 sl = texture2D(uL, (q - vec2(-26.)) / 148.); if (sl.a > .01) { vec3 sc = pow(sl.rgb / sl.a, vec3(2.2)); diffuseColor.rgb = mix(diffuseColor.rgb, sc, min(1., sl.a * 1.15) * cover(q, uSn) * out_); }', BAND = 'float rd = max(max(step(8., q.x) * step(q.x, 14.), step(58., q.x) * step(q.x, 66.)), step(104., q.x) * step(q.x, 110.)), rb = max(max(step(10., q.y) * step(q.y, 16.), step(46., q.y) * step(q.y, 57.)), step(90., q.y) * step(q.y, 96.)); rd = max(rd, max(step(85., q.x) * step(q.x, 103.6) * step(74.6, q.y) * step(q.y, 87.), step(5.8, q.x) * step(q.x, 8.) * step(60.7, q.y) * step(q.y, 84.6)) * .8); float across = rb > .5 ? q.y : q.x;';
 /* road: 0 двір і тротуари (дорога там, де їй належить), 1 суцільна дорога за містом, 2 поле */
 export function weathered(m, road = 0) { const prev = m.onBeforeCompile; m.customProgramCacheKey = () => 'wx' + road; m.onBeforeCompile = (s, r) => { prev?.call(m, s, r); s.uniforms.uSn = wx.sn; s.uniforms.uRd = wx.rd; s.uniforms.uWet = wx.wet; s.uniforms.uL = wx.L; s.uniforms.uM = wx.M; if (m.userData.bare) s.uniforms.uBare = {value: m.userData.bare};
   s.vertexShader = 'varying vec2 vQ;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vQ = (modelMatrix * vec4(transformed, 1.)).xz;');
@@ -252,6 +252,7 @@ export function light(clockT, dt, isLit) {
 
 /* ---------- Зміни, які роблять жителі ---------- */
 const lit = o => { scene.add(o); refresh(); return o; };
+export const redraw = () => { env.dirty = true; shadowAt = -99; }; // щось стало чи поїхало: перемалювати нерухоме й тіні, землю не чіпати
 export const refresh = () => { ground.needsUpdate = true; env.dirty = true; shadowAt = -99; };
 export const flush = () => { const g = B.build(); hangWalls(g); scene.add(g); refresh(); return g; };
 export const put = {

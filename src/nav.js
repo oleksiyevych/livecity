@@ -1,7 +1,7 @@
 // Пошук шляху: сітка з кроком пів клітинки на кожному рівні (вулиця, верх ТЦ, квартири), ліфти й ескалатори між ними.
 import {solids, levels, hash} from './kit.js';
 export const Q = .5; export const grids = [], links = [], zebras = [];
-export const RX = [[8, 14], [58, 66], [104, 110]], RY = [[10, 16], [46, 57], [90, 96]];
+export const RX = [[8, 14], [58, 66], [104, 110]], RY = [[10, 16], [46, 57], [90, 96]], POCKET = [5.8, 60.7, 2.2, 23.9]; // кишеня для авто біля Південного дому: x, y, ширина, довжина
 const inR = (v, l) => l.findIndex(([a, b]) => v > a && v < b);
 export const CLS = {none: 0, walk: 1, zebra: 2, lawn: 3, road: 5};
 
@@ -11,7 +11,7 @@ export function init(lawns, ways) {
   solids.forEach(s => add(s)); const G = grids[0], paint = (x0, y0, x1, y1, f) => { for (let j = Math.floor((y0 - G.y) / Q); j < (y1 - G.y) / Q; j++) for (let i = Math.floor((x0 - G.x) / Q); i < (x1 - G.x) / Q; i++) if (i >= 0 && j >= 0 && i < G.w && j < G.h) { const x = G.x + (i + .5) * Q, y = G.y + (j + .5) * Q; if (x > x0 && x < x1 && y > y0 && y < y1) f(j * G.w + i); } };
   for (const [x, y, w, h] of lawns) paint(x, y, x + w, y + h, n => G.cls[n] = 3);
   for (const [x, y, r] of ways) paint(x - r, y - r, x + r, y + r, n => { if (G.cls[n] === 3) G.cls[n] = 1; });
-  for (const [a, b] of RX) paint(a, -26, b, 122, n => G.cls[n] = 5); for (const [a, b] of RY) paint(-26, a, 122, b, n => G.cls[n] = 5);
+  for (const [a, b] of RX) paint(a, -26, b, 122, n => G.cls[n] = 5); for (const [a, b] of RY) paint(-26, a, 122, b, n => G.cls[n] = 5); paint(POCKET[0], POCKET[1], POCKET[0] + POCKET[2], POCKET[1] + POCKET[3], n => G.cls[n] = 5);
   RX.forEach(([x0, x1], i) => RY.forEach(([y0, y1], j) => { for (const [a, b, c, d, ax] of [[x0, y0 - 3.1, x1, y0 - .4, 'x'], [x0, y1 + .4, x1, y1 + 3.1, 'x'], [x0 - 3.1, y0, x0 - .4, y1, 'y'], [x1 + .4, y0, x1 + 3.1, y1, 'y']]) { zebras.push({i, j, ax, len: ax === 'x' ? x1 - x0 : y1 - y0}); const k = zebras.length; paint(a, b, c, d, n => { G.cls[n] = 2; G.zeb[n] = k; }); } }));
   regions();
 }
