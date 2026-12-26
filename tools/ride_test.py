@@ -18,6 +18,17 @@ def f(pg):
       T.S.t=22.8;go('marta',null,0,'sleep',at(20,9));
       T.S.t=14;go('olia',21,9,'home',at(94,73),['milk','bread','veg','fruit','meat']);
       T.S.t=14;go('nina',50,8.5,'home',at(94,73));T.S.rate=1;return '\\n  '+o.join('\\n  ')}"""))
+# Коли поїздку перебивають: людина перед авто, завдання дорогою, автобус, що ще стоїть, прогулянка до того, як авто рушило
+def cut(pg):
+    J=pg.evaluate;J("sim(2)");J(STEP);r=J("""()=>{const S=T.S,R=T.RD,o=[],ok=(n,v,x='')=>o.push((v?'гаразд ':'ПОМИЛКА ')+n+' '+x);T.EV.auto.on=false;S.road=0;S.t=11;S.rate=.02;S.wd=2;const at=(id,x,y)=>{const p=by(id);p.lv=0;p.z=0;p.x=x;p.y=y;return p};
+      {const p=at('vira',5.2,69);R.put('vira',R.slotOf('w1'));send('vira',94,66,0);run_(4000,()=>!R.carOf('vira').still);const m=at('ostap',8.6,64.6),c=R.carOf('vira');let hit=0;run_(140,()=>{Object.assign(m,{x:9.4,y:72.4+1.2,goal:null,path:[],puppet:null,chat:5,hidden:false,lv:0});const a=c.a,u=(m.x-c.x)*Math.cos(a)+(m.y-c.y)*Math.sin(a),v=-(m.x-c.x)*Math.sin(a)+(m.y-c.y)*Math.cos(a);if(Math.abs(u)<c.L&&Math.abs(v)<1)hit++});ok('авто не їде крізь людину',!hit,'кадрів у машині: '+hit);m.chat=0;m.x=5;m.y=60;run_(6000,()=>!p.way)}
+      for(const [id,x,y,sl] of [['nina',0,60],['vira',5.2,69,'w1']]){const p=at(id,x,y);if(sl)R.put(id,R.slotOf(sl));send(id,x+1,y,0,'home');p.task={id:'t'+id,state:'іде',kind:'ai',text:'проба',who:id,name:p.n,t:0,walk:0,stuck:0};let max=0,l=[p.x,p.y];T.L.start(p,'task',{steps:[{s:{x:94,y:66,lv:0,many:1},dur:99,pose:'work'}],thought:''});
+        if(id==='nina'){const t={kind:'bus',from:R.STOPS[0],to:R.STOPS[2],due:S.tick+40,st:'walk',why:'у справах',id};Object.assign(p,{way:t,path:[],puppet:null});T.L.hooks.board(p,t)}
+        const k=p.way&&p.way.kind,i=run_(16000,()=>{T.stepJobs(.05);max=Math.max(max,Math.hypot(p.x-l[0],p.y-l[1]));l=[p.x,p.y];return p.arrived&&p.goal&&Math.hypot(p.x-94,p.y-66)<3});ok('завдання дорогою: '+p.n,i>=0&&max<6,(k||'пішки')+', '+(i*.05).toFixed(0)+' с, найбільший стрибок '+max.toFixed(1));p.task=null;p.goal=null;p.act=null}
+      {const p=at('roman',66.8,73.2);R.put('roman',R.slotOf('m1'));R.V.cars.roman.snow=.9;send('roman',4.9,64,0);const s0=R.V.cars.roman.s;p.way&&run_(3000,()=>!!p.puppet);run_(20);const st=p.way&&p.way.st;T.L.hooks.quit(p);ok('перебили до того, як рушив',R.V.cars.roman.s===s0&&Math.hypot(p.x-66.8,p.y-73.2)<6&&!p.hidden&&p.carry!=='broom',(st||'не їхав')+' '+R.V.cars.roman.s)}
+      {const l=T.TR.XL.find(l=>l.c===55.6),s=R.STOPS[0],p=at('stepan',s.foot.x,s.foot.y);for(const c of [...T.TR.cars])if(c.kind==='bus')c.stop=0;T.TR.spawn('bus',l,-14,{straight:1,dir:1,stop:s.x,stops:[39.9,93]});const c=T.TR.cars.at(-1);run_(2000,()=>!!c.told);run_(60);const t={kind:'bus',from:s,to:R.STOPS[2],due:S.tick,st:'walk',why:'у справах',id:p.id};send('stepan',94,66,0);Object.assign(p,{puppet:null,hidden:false,x:s.foot.x,y:s.foot.y,way:t,path:[]});T.L.hooks.board(p,t);run_(200,()=>p.hidden);ok('устиг в автобус, що ще стоїть',p.hidden&&t.c===c,[t.st,c.told,c.at&&c.at.n,c.x.toFixed(1),c.stop,c.dwell].join(' '))}
+      return o.join('\\n')}""");print(r)
+    if 'ПОМИЛКА' in r: sys.exit(1)
 # Ранок за справжнім часом: хто коли прийшов на роботу сухою дорогою і в замети
 CLOCK="{const D=Date,t0=D.UTC(2026,11,22,5,20);window.simT=0;window.Date=class extends D{constructor(...a){a.length?super(...a):super(t0+window.simT*1000)}static now(){return t0+window.simT*1000}}}"
 def morning(road):
@@ -26,5 +37,7 @@ def morning(road):
           const l=Object.values(o).sort((a,b)=>b[1]-a[1]);return JSON.stringify({прийшли:l.length,'спізнилися понад 3 хв':l.filter(q=>q[1]>3).map(q=>q.join(' ')),вчасно:l.filter(q=>q[1]<=3).map(q=>q.join(' ')),автобусом:T.RD.V.bus||0,таксі:T.RD.V.taxi||0,новини:S.news.filter(n=>/спізн|замело/i.test(n.s)).map(n=>n.t+' '+n.s),записи:S.folk.flatMap(p=>(p.log||[]).filter(q=>/Спізн/.test(q.s)).map(q=>p.n+': '+q.s))},null,1)}""",road))
     run(g,700,440,url='http://127.0.0.1:8126/index.html',init=CLOCK)
 if __name__=='__main__':
-    if len(sys.argv)<2 or sys.argv[1]!='ранок': run(f)
+    if len(sys.argv)<2 or sys.argv[1] not in ('ранок','перебили'): run(f)
+    if len(sys.argv)<2 or sys.argv[1]=='перебили': run(cut)
+    if len(sys.argv)>1 and sys.argv[1]=='перебили': sys.exit()
     morning(0);morning(.9)
